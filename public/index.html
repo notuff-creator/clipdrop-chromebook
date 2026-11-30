@@ -1,1 +1,100 @@
-
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090d0b">
+  <meta name="description" content="ClipDrop — save videos you own or have permission to download.">
+  <title>ClipDrop — Video Downloader</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <style>
+    :root{color-scheme:dark;--bg:#080c0a;--panel:#101713;--panel2:#141e18;--line:#26352b;--green:#55e68a;--muted:#9aaba0;--white:#eff8f1;--red:#ff7777}
+    *{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% -15%,#173b27 0,transparent 45%),var(--bg);color:var(--white);font:15px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif}
+    .wrap{width:min(920px,calc(100% - 32px));margin:0 auto;padding:28px 0 54px}.top{display:flex;align-items:center;justify-content:space-between;margin-bottom:70px}
+    .brand{display:flex;gap:11px;align-items:center;font-size:20px;font-weight:800;letter-spacing:-.6px}.logo{width:38px;height:38px;border-radius:12px;background:linear-gradient(145deg,#70f7a1,#20a85b);display:grid;place-items:center;color:#06200f;box-shadow:0 8px 28px #36d77730}
+    .pill{border:1px solid #2b4935;border-radius:99px;padding:6px 11px;color:#a9d9b8;font-size:12px}
+    .hero{text-align:center;max-width:690px;margin:0 auto 34px}.eyebrow{color:var(--green);font-weight:700;font-size:12px;letter-spacing:2px;text-transform:uppercase}
+    h1{font-size:clamp(38px,7vw,64px);line-height:1.04;letter-spacing:-2.8px;margin:15px 0}.hero p{color:var(--muted);font-size:16px;margin:0}
+    .panel{max-width:720px;margin:auto;background:linear-gradient(180deg,#121b15,#0e1511);border:1px solid var(--line);border-radius:22px;padding:24px;box-shadow:0 25px 80px #0008}
+    label{display:block;color:#c7d6cb;font-size:13px;font-weight:650;margin:0 0 9px}.urlrow{display:flex;gap:10px}
+    input,select{background:#080e0a;border:1px solid #304237;color:var(--white);border-radius:12px;padding:15px;font:inherit;outline:none}
+    input{min-width:0;flex:1}input:focus,select:focus{border-color:var(--green);box-shadow:0 0 0 3px #55e68a18}
+    button{border:0;border-radius:12px;background:var(--green);color:#06200f;font-weight:800;padding:0 22px;font:inherit;cursor:pointer;transition:.15s}button:hover{filter:brightness(1.08);transform:translateY(-1px)}button:disabled{opacity:.55;cursor:wait;transform:none}
+    .options{display:flex;gap:18px;align-items:end;margin-top:18px;flex-wrap:wrap}.field{min-width:145px}.field select{width:100%;padding:11px}
+    .check{display:flex;gap:9px;align-items:center;color:#c2d0c6;font-size:13px;padding-bottom:10px}.check input{flex:0;width:16px;height:16px;accent-color:var(--green)}
+    .status{display:none;margin-top:20px;padding:16px;background:#0a110d;border:1px solid var(--line);border-radius:14px}.status.show{display:block}.statushead{display:flex;justify-content:space-between;gap:10px;font-weight:700}.muted{color:var(--muted);font-size:13px;margin-top:5px}
+    .bar{height:7px;background:#25342a;border-radius:9px;overflow:hidden;margin-top:13px}.fill{height:100%;width:0;background:linear-gradient(90deg,#2bbd68,#8affad);transition:width .3s}
+    .download{display:none;margin-top:13px}.download.show{display:inline-flex;align-items:center;text-decoration:none;background:var(--green);color:#06200f;font-weight:800;padding:10px 15px;border-radius:10px}
+    .error{color:var(--red)}.note{max-width:720px;margin:18px auto 0;color:#819188;font-size:12px;text-align:center}.features{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;max-width:720px;margin:22px auto}
+    .feature{padding:15px;border:1px solid #1d2b22;background:#0d140f;border-radius:14px}.feature b{display:block;font-size:13px;margin-bottom:3px}.feature span{font-size:12px;color:var(--muted)}
+    footer{text-align:center;color:#66756b;font-size:12px;margin-top:55px}
+    @media(max-width:600px){.top{margin-bottom:48px}.panel{padding:17px}.urlrow{flex-direction:column}.urlrow button{padding:14px}.options{gap:12px}.field{flex:1}.features{grid-template-columns:1fr}.pill{display:none}h1{letter-spacing:-1.8px}}
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <header class="top">
+      <div class="brand"><span class="logo">↓</span> ClipDrop</div>
+      <span class="pill">VIDEO DOWNLOADER</span>
+    </header>
+    <section class="hero">
+      <div class="eyebrow">Simple. Fast. Yours.</div>
+      <h1>Save videos.<br><span style="color:var(--green)">Keep the moments.</span></h1>
+      <p>Paste a supported public video link and choose how you want to save it.</p>
+    </section>
+    <section class="panel">
+      <form id="form">
+        <label for="url">Video URL</label>
+        <div class="urlrow">
+          <input id="url" type="url" placeholder="https://example.com/video" autocomplete="url" required>
+          <button id="submit" type="submit">Get video ↓</button>
+        </div>
+        <div class="options">
+          <div class="field"><label for="quality">Video quality</label><select id="quality"><option value="best">Best available</option><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option><option value="360">360p</option></select></div>
+          <label class="check"><input id="audioOnly" type="checkbox"> Extract audio (MP3)</label>
+        </div>
+      </form>
+      <div id="status" class="status" aria-live="polite">
+        <div class="statushead"><span id="statusTitle">Preparing your download</span><span id="percent">0%</span></div>
+        <div id="message" class="muted">Contacting server…</div>
+        <div class="bar"><div id="fill" class="fill"></div></div>
+        <a id="download" class="download" href="#">Download file ↓</a>
+      </div>
+    </section>
+    <div class="features">
+      <div class="feature"><b>Choose quality</b><span>Pick the best option available from the source.</span></div>
+      <div class="feature"><b>Video or audio</b><span>Save a video or extract an MP3 when supported.</span></div>
+      <div class="feature"><b>Made for Chromebook</b><span>Use in Chrome and install as an app when available.</span></div>
+    </div>
+    <p class="note">Only download videos you own or have permission to save. Some sites and videos are not supported. ClipDrop does not bypass DRM, private access, or paywalls.</p>
+    <footer>ClipDrop · Your downloads are processed temporarily on the server.</footer>
+  </main>
+<script>
+const form=document.querySelector('#form'),url=document.querySelector('#url'),submit=document.querySelector('#submit');
+const statusBox=document.querySelector('#status'),statusTitle=document.querySelector('#statusTitle'),message=document.querySelector('#message');
+const percent=document.querySelector('#percent'),fill=document.querySelector('#fill'),download=document.querySelector('#download');
+let poller=null;
+function showStatus(title,msg,pct=0,error=false){statusBox.classList.add('show');statusTitle.textContent=title;message.textContent=msg;message.className='muted'+(error?' error':'');percent.textContent=pct+'%';fill.style.width=pct+'%'}
+form.addEventListener('submit',async e=>{
+ e.preventDefault();if(poller)clearInterval(poller);download.classList.remove('show');download.removeAttribute('href');
+ submit.disabled=true;submit.textContent='Starting…';showStatus('Starting download','Sending your link to ClipDrop…');
+ try{
+  const response=await fetch('/api/download',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:url.value.trim(),quality:document.querySelector('#quality').value,audioOnly:document.querySelector('#audioOnly').checked})});
+  const data=await response.json();if(!response.ok)throw new Error(data.error||'Could not start this download.');
+  const id=data.id;showStatus('Preparing your download','The server is checking the video…');
+  poller=setInterval(async()=>{
+   try{
+    const r=await fetch('/api/status/'+encodeURIComponent(id));const job=await r.json();if(!r.ok)throw new Error(job.error||'Download status unavailable.');
+    const pct=Math.round(job.progress||0);showStatus(job.title||'Downloading video',job.message||job.status,pct);
+    if(job.status==='completed'){clearInterval(poller);showStatus('Your file is ready','Download is ready on the server.',100);download.href='/api/file/'+encodeURIComponent(id);download.classList.add('show');submit.disabled=false;submit.textContent='Get video ↓'}
+    if(job.status==='failed'){clearInterval(poller);showStatus('Download failed',job.error||'Try another supported public video URL.',pct,true);submit.disabled=false;submit.textContent='Try again'}
+   }catch(err){clearInterval(poller);showStatus('Something went wrong',err.message,0,true);submit.disabled=false;submit.textContent='Try again'}
+  },1500);
+ }catch(err){showStatus('Could not start download',err.message,0,true);submit.disabled=false;submit.textContent='Try again'}
+});
+if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('/service-worker.js').catch(()=>{}));
+</script>
+</body>
+</html>
