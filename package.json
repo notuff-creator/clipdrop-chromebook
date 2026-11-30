@@ -1,0 +1,9 @@
+{
+  "name": "clipdrop-chromebook",
+  "version": "1.2.0",
+  "private": true,
+  "description": "A web app for downloading public or authorized videos from supported sources and direct media URLs.",
+  "scripts": { "start": "node server.js" },
+  "dependencies": { "express": "^4.21.2" },
+  "engines": { "node": ">=20" }
+}
