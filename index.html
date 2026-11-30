@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#070a08"><meta name="description" content="ClipDrop — download public or authorized videos from supported sources.">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icons/icon-192.png" type="image/png">
+<title>ClipDrop — Video Downloader</title>
+<style>
+:root{color-scheme:dark;--bg:#070a08;--panel:#101713;--line:#203c2b;--green:#4ade80;--muted:#9ab2a1;--white:#eef8f0}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -20%,#153322 0,transparent 50%),var(--bg);color:var(--white);font:15px Inter,system-ui,Arial,sans-serif;min-height:100vh}
+.wrap{max-width:900px;margin:auto;padding:42px 20px 70px}.top{display:flex;align-items:center;justify-content:space-between;margin-bottom:58px}.brand{display:flex;align-items:center;gap:10px;font-weight:850;letter-spacing:-1px;font-size:22px}.brand img{width:34px;height:34px}.brand span{color:var(--green)}.topright{display:flex;align-items:center;gap:10px}.installbtn{display:none;border:1px solid #2e7448;background:#102218;color:var(--green);padding:9px 13px;border-radius:10px;font-weight:750;font-size:12px;cursor:pointer}.installbtn.visible{display:inline-flex}.installbtn:disabled{opacity:.55;cursor:default}.pill{border:1px solid var(--line);border-radius:99px;padding:7px 11px;color:var(--green);font-size:11px;letter-spacing:1px}
+.hero{text-align:center;margin-bottom:32px}.eyebrow{color:var(--green);font-size:11px;letter-spacing:2px;font-weight:800}.hero h1{font-size:clamp(36px,7vw,62px);letter-spacing:-3px;line-height:1.03;margin:15px 0}.hero p{color:var(--muted);max-width:580px;margin:0 auto;line-height:1.7}
+.panel{background:linear-gradient(145deg,#121b15,#0c120e);border:1px solid var(--line);border-radius:22px;padding:24px;box-shadow:0 24px 80px #0008}
+label{display:block;color:#c9d8ce;font-size:13px;font-weight:650;margin:0 0 9px}.urlrow{display:flex;gap:10px}.urlrow input{flex:1;min-width:0}
+input,select{width:100%;background:#080e0a;border:1px solid #294333;color:var(--white);padding:15px;border-radius:12px;font:inherit;outline:none}input:focus,select:focus{border-color:var(--green);box-shadow:0 0 0 3px #4ade8018}
+button{border:0;background:var(--green);color:#061109;padding:0 22px;border-radius:12px;font-weight:850;cursor:pointer;font:inherit}button:disabled{opacity:.5;cursor:not-allowed}.options{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:18px}.check{display:flex;align-items:center;gap:9px;color:var(--muted);font-size:13px;margin-top:14px}.check input{width:auto;accent-color:var(--green)}
+.status{display:none;margin-top:20px;border:1px solid var(--line);background:#09110c;border-radius:14px;padding:17px}.status.show{display:block}.statushead{display:flex;justify-content:space-between;gap:10px;font-weight:700}.sub{color:var(--muted);font-size:13px;margin-top:7px;overflow-wrap:anywhere}.track{height:7px;background:#203328;border-radius:9px;overflow:hidden;margin:15px 0 8px}.bar{height:100%;width:0;background:var(--green);transition:width .3s}.download{display:inline-flex;margin-top:12px;text-decoration:none;background:var(--green);color:#061109;font-weight:800;padding:11px 15px;border-radius:10px}
+.notice{display:none;padding:12px 14px;margin-top:14px;border:1px solid #294333;border-radius:12px;background:#0a140d;color:#abd4b7;font-size:12px;line-height:1.6}.notice.show{display:block}.note{color:#82998a;text-align:center;font-size:12px;line-height:1.7;margin:20px auto 0;max-width:720px}.features{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:20px}.feature{border:1px solid #1b3023;background:#0c120e;border-radius:14px;padding:16px}.feature b{display:block;color:#dff5e5;margin:8px 0 5px}.feature span{font-size:12px;color:var(--muted);line-height:1.5}.icon{color:var(--green);font-size:20px}
+footer{text-align:center;color:#627a69;font-size:11px;margin-top:42px}
+@media(max-width:620px){.wrap{padding:25px 14px 50px}.top{margin-bottom:42px}.pill{display:none}.panel{padding:17px}.brand{font-size:19px}.urlrow{flex-direction:column}.urlrow button{padding:14px}.options,.features{grid-template-columns:1fr}.hero h1{letter-spacing:-2px}}
+</style></head>
+<body><main class="wrap">
+<header class="top"><div class="brand"><img src="/icons/icon-192.png" alt=""><div>CLIP<span>DROP</span></div></div><div class="topright"><div class="pill">CHROMEBOOK EDITION</div><button class="installbtn" id="installBtn" type="button">＋ Install app</button></div></header>
+<section class="hero"><div class="eyebrow">FAST • SIMPLE • WEB-BASED</div><h1>Your video.<br><span style="color:var(--green)">Your download.</span></h1><p>Paste a supported video link or direct media URL. Choose a format and quality, then download when processing finishes.</p></section>
+<section class="panel">
+<label for="url">VIDEO URL</label><div class="urlrow"><input id="url" type="url" placeholder="https://… paste a video URL" autocomplete="url"><button id="start">Analyze &amp; Download</button></div>
+<div class="options"><div><label for="quality">VIDEO QUALITY</label><select id="quality"><option value="best">Best available</option><option value="1080">Up to 1080p</option><option value="720">Up to 720p</option><option value="480">Up to 480p</option><option value="360">Up to 360p</option></select></div><div><label for="format">OUTPUT</label><select id="format"><option value="video">Video (MP4 when supported)</option><option value="audio">Audio only (MP3)</option></select></div></div>
+<div class="status" id="status" aria-live="polite"><div class="statushead"><span id="state">Preparing…</span><span id="percent">0%</span></div><div class="track"><div class="bar" id="bar"></div></div><div class="sub" id="message">Starting download</div><div class="sub" id="error" style="color:#fca5a5"></div><a class="download" id="file" hidden>Download file</a><div class="notice" id="offlineNotice">The app interface is available offline, but starting a new download requires an internet connection to the ClipDrop server.</div>
+</section>
+<div class="features"><div class="feature"><div class="icon">↧</div><b>Quality options</b><span>Choose a maximum resolution based on what the source provides.</span></div><div class="feature"><div class="icon">♫</div><b>Audio extraction</b><span>Save audio as MP3 when the source and server support conversion.</span></div><div class="feature"><div class="icon">◷</div><b>Progress tracking</b><span>See processing status and download the finished file.</span></div></div>
+<p class="note">Only download videos you own, have permission to download, or are otherwise legally permitted to save. This app does not bypass DRM, paywalls, private-content restrictions, or platform access controls. Availability depends on the source and its terms.</p>
+<footer>CLIPDROP • CHROMEBOOK PWA • DOWNLOADS REQUIRE INTERNET</footer>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let pollTimer=null;
+function showStatus(){ $("status").classList.add("show"); $("file").hidden=true; $("error").textContent=""; }
+async function start(){
+ const url=$("url").value.trim();
+ if(!url){$("url").focus();return;}
+ clearInterval(pollTimer); showStatus();
+ $("start").disabled=true; $("state").textContent="Starting…"; $("percent").textContent="0%"; $("bar").style.width="0%"; $("message").textContent="Checking URL and preparing download…";
+ try{
+  const r=await fetch("/api/download",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url,quality:$("quality").value,audioOnly:$("format").value==="audio"})});
+  const data=await r.json(); if(!r.ok) throw new Error(data.error||"Could not start download.");
+  $("message").textContent="Download queued…"; pollTimer=setInterval(()=>poll(data.id),1200); poll(data.id);
+ }catch(e){$("state").textContent="Could not start";$("error").textContent=e.message;$("start").disabled=false;}
+}
+async function poll(id){
+ try{
+  const r=await fetch("/api/status/"+encodeURIComponent(id)); const j=await r.json();
+  if(!r.ok) throw new Error(j.error||"Status unavailable");
+  $("state").textContent=j.status==="completed"?"Ready":j.status==="failed"?"Download failed":"Downloading";
+  $("percent").textContent=Math.round(j.progress||0)+"%"; $("bar").style.width=(j.progress||0)+"%"; $("message").textContent=j.message||j.title||"Working…";
+  if(j.status==="completed"){clearInterval(pollTimer);$("file").href="/api/file/"+encodeURIComponent(id);$("file").hidden=false;$("file").textContent="Download "+(j.filename||"file");$("start").disabled=false;}
+  if(j.status==="failed"){clearInterval(pollTimer);$("error").textContent=j.error||"Download failed";$("start").disabled=false;}
+ }catch(e){clearInterval(pollTimer);$("error").textContent=e.message;$("start").disabled=false;}
+}
+$("start").addEventListener("click",start);
+$("url").addEventListener("keydown",e=>{if(e.key==="Enter")start();});
+let deferredInstallPrompt=null;
+window.addEventListener("beforeinstallprompt",event=>{event.preventDefault();deferredInstallPrompt=event;$("installBtn").classList.add("visible");});
+$("installBtn").addEventListener("click",async()=>{if(!deferredInstallPrompt){$("installBtn").textContent="Use Chrome menu to install";return;}deferredInstallPrompt.prompt();await deferredInstallPrompt.userChoice;deferredInstallPrompt=null;$("installBtn").classList.remove("visible");});
+window.addEventListener("appinstalled",()=>{$("installBtn").classList.add("visible");$("installBtn").textContent="✓ App installed";$("installBtn").disabled=true;});
+if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("/service-worker.js").catch(()=>{}));}
+function updateNetworkNotice(){$("offlineNotice").classList.toggle("show",!navigator.onLine);}
+window.addEventListener("online",updateNetworkNotice);window.addEventListener("offline",updateNetworkNotice);updateNetworkNotice();
+</script></body></html>
