@@ -103,8 +103,8 @@ test('backend token is never returned from public health data', async () => {
 
 test('supported source allowlist includes YouTube and TikTok', () => {
   const source = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
-  assert.match(source, /'youtube\\.com'/);
-  assert.match(source, /'tiktok\\.com'/);
+  assert.ok(source.includes("'youtube.com'"));
+  assert.ok(source.includes("'tiktok.com'"));
 });
 
 test('YouTube uses the Tyrrrz bridge while TikTok remains on yt-dlp', () => {
