@@ -66,7 +66,7 @@ test('download endpoint requires explicit rights confirmation', async () => {
     body: JSON.stringify({url:'https://youtube.com/watch?v=abc',rightsConfirmed:false})
   });
   assert.equal(response.status, 400);
-  assert.match((await response.json()).error, /rights/i);
+  assert.match((await response.json()).error, /permission/i);
 });
 
 test('download endpoint rejects unsupported source domains', async () => {
