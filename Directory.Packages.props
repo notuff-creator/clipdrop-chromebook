@@ -5,8 +5,6 @@
   <ItemGroup>
     <PackageVersion Include="Gress" Version="2.2.0" />
     <PackageVersion Include="PowerKit" Version="2.5.0" />
-    <PackageVersion Include="PowerKit.Json" Version="2.5.0" />
-    <PackageVersion Include="TagLibSharp" Version="2.3.0" />
     <PackageVersion Include="YoutubeExplode" Version="6.6.3" />
     <PackageVersion Include="YoutubeExplode.Converter" Version="6.6.3" />
   </ItemGroup>
