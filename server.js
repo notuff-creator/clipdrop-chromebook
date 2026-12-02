@@ -109,7 +109,7 @@ function startJob(job) {
   const out = path.join(job.dir, '%(title).120B [%(id)s].%(ext)s');
   const args = [
     '--no-playlist','--newline','--progress','--restrict-filenames','--max-filesize','1G',
-    '--socket-timeout','20','--js-runtimes','deno:' + (process.env.DENO_PATH || '/opt/viceclips-tools/deno'),
+    '--socket-timeout','20','--extractor-retries','3','--fragment-retries','5','--retries','5','--js-runtimes','deno:' + (process.env.DENO_PATH || '/opt/viceclips-tools/deno'),
     '--output',out
   ];
   if (job.audioOnly) {
@@ -185,8 +185,8 @@ function startJob(job) {
     runNext();
   });
 }
-app.get('/api/health',(_req,res) => res.json({ok:true,service:'ViceClips',version:'1.0.0',ffmpeg:fs.existsSync(process.env.FFMPEG_PATH || '/usr/bin/ffmpeg'),privateApiConfigured:(process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN || '').length >= 32}));
-app.get('/api/config',(_req,res) => res.json({service:'ViceClips',version:'1.0.0',privateApiConfigured:(process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN || '').length >= 32}));
+app.get('/api/health',(_req,res) => res.json({ok:true,service:'ViceClips',version:'1.0.0',ffmpeg:fs.existsSync(process.env.FFMPEG_PATH || '/usr/bin/ffmpeg'),ytdlp:fs.existsSync(process.env.YTDLP_PATH || '/opt/viceclips-venv/bin/yt-dlp'),deno:fs.existsSync(process.env.DENO_PATH || '/opt/viceclips-tools/deno'),privateApiConfigured:(process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN || '').length >= 32}));
+app.get('/api/config',(_req,res) => res.json({service:'ViceClips',version:'1.0.0',privateApiConfigured:(process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN || '').length >= 32,ytdlpConfigured:fs.existsSync(process.env.YTDLP_PATH || '/opt/viceclips-venv/bin/yt-dlp')}));
 
 app.post('/api/download',privateApi,async(req,res) => {
   try {
