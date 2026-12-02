@@ -1,4 +1,11 @@
-FROM mcr.microsoft.com/dotnet/sdk:11.0-bookworm-slim AS youtube-build
+FROM node:22-bookworm-slim AS youtube-build
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates bash libicu72 \
+    && rm -rf /var/lib/apt/lists/*
+RUN curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh \
+    && bash /tmp/dotnet-install.sh --version 11.0.100 --install-dir /usr/share/dotnet --no-path \
+    && rm -f /tmp/dotnet-install.sh
+ENV DOTNET_ROOT=/usr/share/dotnet
+ENV PATH="/usr/share/dotnet:$PATH"
 WORKDIR /src
 COPY Directory.Build.props Directory.Packages.props ./
 COPY vendor/Tyrrrz/YoutubeDownloader.Core ./vendor/Tyrrrz/YoutubeDownloader.Core
