@@ -45,6 +45,8 @@ jobs:
           test "$ready" = "1"
           grep -q '"service":"ViceClips"' /tmp/viceclips-health.json
           grep -q '"ffmpeg":true' /tmp/viceclips-health.json
+          grep -q '"ytdlp":true' /tmp/viceclips-health.json
+          grep -q '"deno":true' /tmp/viceclips-health.json
           curl --silent --fail http://127.0.0.1:10000/ | grep -q 'ViceClips'
           docker exec viceclips-smoke /opt/viceclips-venv/bin/yt-dlp --version | grep -Fx '2026.11.23'
           docker exec viceclips-smoke /opt/viceclips-venv/bin/yt-dlp --list-extractors | grep -qi 'youtube'
