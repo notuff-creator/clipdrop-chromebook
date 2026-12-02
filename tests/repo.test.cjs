@@ -100,6 +100,13 @@ test('backend token is never returned from public health data', async () => {
   assert.equal(Object.hasOwn(data,'accessToken'), false);
 });
 
+
+test('supported source allowlist includes YouTube and TikTok', () => {
+  const source = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
+  assert.match(source, /'youtube\\.com'/);
+  assert.match(source, /'tiktok\\.com'/);
+});
+
 test('server module can be imported for integration tests without binding the production port', () => {
   assert.equal(typeof app, 'function');
   assert.equal(typeof app.listen, 'function');
