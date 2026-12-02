@@ -23,3 +23,34 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build production container
         run: docker build --pull --tag viceclips-private:test .
+      - name: Start container and smoke-test service
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run -d --name viceclips-smoke \
+            -p 127.0.0.1:10000:10000 \
+            -e PORT=10000 \
+            -e VICECLIPS_PRIVATE_ACCESS_TOKEN=ci-smoke-token-012345678901234567890123456789 \
+            viceclips-private:test
+          cleanup() { docker logs viceclips-smoke || true; docker rm -f viceclips-smoke >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          ready=0
+          for attempt in $(seq 1 30); do
+            if curl --silent --fail http://127.0.0.1:10000/api/health >/tmp/viceclips-health.json; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          test "$ready" = "1"
+          grep -q '"service":"ViceClips"' /tmp/viceclips-health.json
+          grep -q '"ffmpeg":true' /tmp/viceclips-health.json
+          curl --silent --fail http://127.0.0.1:10000/ | grep -q 'ViceClips'
+          docker exec viceclips-smoke /opt/viceclips-tools/yt-dlp --version | grep -Fx '2026.11.23'
+          docker exec viceclips-smoke /opt/viceclips-tools/deno --version | grep -q '^deno 2\.'
+          docker exec viceclips-smoke ffprobe -version | grep -q 'ffprobe version'
+          http_code=$(curl --silent --output /tmp/viceclips-unauthorized.txt --write-out '%{http_code}' \
+            -H 'Content-Type: application/json' \
+            -X POST http://127.0.0.1:10000/api/download \
+            --data '{"url":"https://youtube.com/watch?v=example","rightsConfirmed":true}')
+          test "$http_code" = "401"
