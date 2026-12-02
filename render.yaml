@@ -1,7 +1,21 @@
 services:
   - type: web
-    name: clipdrop-chromebook
+    name: viceclips-private-chromebook
     runtime: docker
-    plan: free
+    plan: starter
+    dockerfilePath: ./Dockerfile
     healthCheckPath: /api/health
     autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: VICECLIPS_PRIVATE_ACCESS_TOKEN
+        generateValue: true
+      - key: FFMPEG_PATH
+        value: /usr/bin/ffmpeg
+      - key: FFPROBE_PATH
+        value: /usr/bin/ffprobe
+      - key: YTDLP_PATH
+        value: /opt/viceclips-tools/yt-dlp
+      - key: DENO_PATH
+        value: /opt/viceclips-tools/deno

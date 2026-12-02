@@ -1,184 +1,254 @@
-const express = require("express");
-const path = require("path");
-const os = require("os");
-const fs = require("fs");
-const fsp = require("fs/promises");
-const { spawn } = require("child_process");
-const dns = require("dns").promises;
-const net = require("net");
-const crypto = require("crypto");
+'use strict';
+
+const express = require('express');
+const path = require('path');
+const os = require('os');
+const fs = require('fs');
+const fsp = require('fs/promises');
+const { spawn } = require('child_process');
+const dns = require('dns').promises;
+const net = require('net');
+const crypto = require('crypto');
 
 const app = express();
-const PORT = process.env.PORT || 3000;
-const ROOT = path.join(os.tmpdir(), "clipdrop-jobs");
+const PORT = Number(process.env.PORT) || 10000;
+const ROOT = path.join(os.tmpdir(), 'viceclips-jobs');
 const jobs = new Map();
-const MAX_ACTIVE = 3;
-const MAX_SIZE = "2G";
-const TTL_MS = 30 * 60 * 1000;
+const clips = new Map();
+const queue = [];
+const MAX_ACTIVE = 1;
+const MAX_BYTES = 1024 * 1024 * 1024;
+const TTL_MS = 60 * 60 * 1000;
+const HOSTS = ['youtube.com','youtu.be','vimeo.com','dailymotion.com','soundcloud.com','tiktok.com','twitch.tv','kick.com'];
+const QUALITY = {
+  best: 'bestvideo*+bestaudio/best',
+  '1080': 'bestvideo[height<=1080]+bestaudio/best[height<=1080]',
+  '720': 'bestvideo[height<=720]+bestaudio/best[height<=720]',
+  '480': 'bestvideo[height<=480]+bestaudio/best[height<=480]',
+  '360': 'bestvideo[height<=360]+bestaudio/best[height<=360]'
+};
+const VIDEO_EXT = ['mp4','webm','mkv'];
+const AUDIO_EXT = ['mp3','m4a','opus','flac','wav'];
+app.use(express.json({ limit: '32kb' }));
 
-app.use(express.json({ limit: "16kb" }));
-app.use(express.static(path.join(__dirname, "public")));
-
-function isPrivateIPv4(ip) {
-  const p = ip.split(".").map(Number);
-  if (p.length !== 4 || p.some(n => !Number.isInteger(n) || n < 0 || n > 255)) return true;
-  return p[0] === 10 || p[0] === 127 || p[0] === 0 ||
-    (p[0] === 169 && p[1] === 254) ||
-    (p[0] === 172 && p[1] >= 16 && p[1] <= 31) ||
-    (p[0] === 192 && p[1] === 168) ||
-    (p[0] === 100 && p[1] >= 64 && p[1] <= 127) ||
-    p[0] >= 224;
+function tokenEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;
+  const aa = Buffer.from(a);
+  const bb = Buffer.from(b);
+  return aa.length === bb.length && crypto.timingSafeEqual(aa, bb);
 }
-function isPrivateIPv6(ip) {
+function privateApi(req, res, next) {
+  const expected = process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN || '';
+  if (expected.length < 32) return res.status(503).json({ error: 'Private backend is not configured. Set VICECLIPS_PRIVATE_ACCESS_TOKEN in the hosting environment.' });
+  const supplied = req.get('X-ViceClips-Private-Token') || '';
+  if (!tokenEqual(expected, supplied)) return res.status(401).json({ error: 'Connect your private ViceClips server token in Settings.' });
+  next();
+}
+function privateIPv4(ip) {
+  const p = ip.split('.').map(Number);
+  if (p.length !== 4) return true;
+  return p[0] === 0 || p[0] === 10 || p[0] === 127 || p[0] >= 224 ||
+    (p[0] === 169 && p[1] === 254) || (p[0] === 172 && p[1] >= 16 && p[1] <= 31) ||
+    (p[0] === 192 && p[1] === 168) || (p[0] === 100 && p[1] >= 64 && p[1] <= 127);
+}
+function privateIPv6(ip) {
   const x = ip.toLowerCase();
-  return x === "::1" || x === "::" || x.startsWith("fc") ||
-    x.startsWith("fd") || x.startsWith("fe80:") || x.startsWith("::ffff:127.");
+  return x === '::' || x === '::1' || x.startsWith('fc') || x.startsWith('fd') ||
+    x.startsWith('fe80:') || x.startsWith('::ffff:127.');
 }
-async function validateUrl(raw) {
+async function validateMediaUrl(raw) {
   let u;
-  try { u = new URL(raw); } catch { throw new Error("Enter a valid video URL."); }
-  if (!["http:", "https:"].includes(u.protocol)) throw new Error("Only HTTP and HTTPS links are supported.");
-  if (u.username || u.password) throw new Error("URLs containing login credentials are not supported.");
-  const host = u.hostname.toLowerCase();
-  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) {
-    throw new Error("Local network addresses are not allowed.");
+  try { u = new URL(raw); } catch { throw new Error('Enter a valid video URL.'); }
+  if (u.protocol !== 'https:' || u.username || u.password || u.port) throw new Error('Use a normal HTTPS public video URL without login credentials or a custom port.');
+  const host = u.hostname.toLowerCase().replace(/^www\./, '');
+  if (!HOSTS.some(domain => host === domain || host.endsWith('.' + domain))) throw new Error('This platform is not in the supported public-source list.');
+  let addresses;
+  try { addresses = await dns.lookup(host, { all: true }); } catch { throw new Error('The source host could not be resolved.'); }
+  if (!addresses.length || addresses.some(item => (net.isIPv4(item.address) && privateIPv4(item.address)) || (net.isIPv6(item.address) && privateIPv6(item.address)))) {
+    throw new Error('The source host resolved to a non-public address and was blocked.');
   }
-  if (net.isIP(host)) {
-    if ((net.isIPv4(host) && isPrivateIPv4(host)) || (net.isIPv6(host) && isPrivateIPv6(host))) {
-      throw new Error("Private network addresses are not allowed.");
-    }
-  } else {
-    let records;
-    try { records = await dns.lookup(host, { all: true }); }
-    catch { throw new Error("The URL host could not be resolved."); }
-    if (!records.length || records.some(r =>
-      (net.isIPv4(r.address) && isPrivateIPv4(r.address)) ||
-      (net.isIPv6(r.address) && isPrivateIPv6(r.address)))) {
-      throw new Error("This host is not available for public downloads.");
-    }
-  }
+  if (/\/live(?:\/|$)/i.test(u.pathname)) throw new Error('Active live streams are not supported.');
   return u.toString();
 }
-function publicJob(job) {
-  return { id: job.id, status: job.status, progress: job.progress,
-    title: job.title, message: job.message, error: job.error || null,
-    filename: job.filename || null };
+function apiError(res, error, code) {
+  res.status(code || 400).json({ error: error && error.message ? error.message : 'The request could not be completed.' });
 }
-function activeCount() {
-  return [...jobs.values()].filter(j => j.status === "processing").length;
+function publicJob(j) {
+  return { id: j.id, status: j.status, progress: j.progress || 0, title: j.title || '',
+    message: j.message || '', error: j.error || null, filename: j.filename || null, audioOnly: !!j.audioOnly };
 }
-async function cleanup() {
-  await fsp.mkdir(ROOT, { recursive: true });
-  for (const [id, job] of jobs) {
-    if (Date.now() - job.createdAt > TTL_MS && job.status !== "processing") {
-      await fsp.rm(job.dir, { recursive: true, force: true }).catch(() => {});
+function prune() {
+  const now = Date.now();
+  for (const [id, j] of jobs) {
+    if (now - j.createdAt > TTL_MS && j.status !== 'downloading') {
+      if (j.dir) fsp.rm(j.dir, { recursive: true, force: true }).catch(() => {});
       jobs.delete(id);
     }
   }
-}
-setInterval(cleanup, 5 * 60 * 1000).unref();
-
-app.post("/api/download", async (req, res) => {
-  try {
-    const url = await validateUrl(String(req.body.url || "").trim());
-    const quality = String(req.body.quality || "best");
-    const audioOnly = Boolean(req.body.audioOnly);
-    const allowed = ["best", "1080", "720", "480", "360"];
-    if (!allowed.includes(quality)) return res.status(400).json({ error: "Invalid quality selection." });
-    if (activeCount() >= MAX_ACTIVE) return res.status(429).json({ error: "The server is busy. Try again in a moment." });
-
-    const id = crypto.randomUUID();
-    const dir = path.join(ROOT, id);
-    await fsp.mkdir(dir, { recursive: true });
-    const output = path.join(dir, "%(title).150B [%(id)s].%(ext)s");
-    const args = [
-      "-m", "yt_dlp", "--no-playlist", "--newline", "--progress",
-      "--max-filesize", MAX_SIZE, "--socket-timeout", "20",
-      "--restrict-filenames", "--output", output
-    ];
-    if (audioOnly) {
-      args.push("-x", "--audio-format", "mp3", "--audio-quality", "0");
-    } else {
-      const formats = {
-        best: "bestvideo*+bestaudio/best",
-        "1080": "bestvideo[height<=1080]+bestaudio/best[height<=1080]",
-        "720": "bestvideo[height<=720]+bestaudio/best[height<=720]",
-        "480": "bestvideo[height<=480]+bestaudio/best[height<=480]",
-        "360": "bestvideo[height<=360]+bestaudio/best[height<=360]"
-      };
-      args.push("-f", formats[quality], "--merge-output-format", "mp4");
+  for (const [id, c] of clips) {
+    if (now - c.createdAt > TTL_MS && c.status !== 'processing') {
+      if (c.dir) fsp.rm(c.dir, { recursive: true, force: true }).catch(() => {});
+      clips.delete(id);
     }
-    args.push(url);
-
-    const job = { id, dir, createdAt: Date.now(), status: "processing",
-      progress: 0, title: "Preparing download", message: "Starting downloader" };
-    jobs.set(id, job);
-    const child = spawn("python3", args, { cwd: dir });
-    job.child = child;
-    let stderr = "";
-    const parseLine = line => {
-      const pct = line.match(/(\d+(?:\.\d+)?)%/);
-      if (pct) job.progress = Math.min(99, Math.max(job.progress, Number(pct[1])));
-      const dest = line.match(/Destination:\s*(.+)$/);
-      if (dest) job.title = path.basename(dest[1]);
-      if (/^\[download\]/.test(line)) job.message = line.replace(/^\[download\]\s*/, "").slice(0, 180);
-    };
-    let buffer = "";
-    child.stdout.on("data", chunk => {
-      buffer += chunk.toString();
-      const lines = buffer.split(/\r?\n/);
-      buffer = lines.pop() || "";
-      lines.forEach(parseLine);
-    });
-    child.stderr.on("data", chunk => { stderr = (stderr + chunk.toString()).slice(-6000); });
-    child.on("error", err => {
-      job.status = "failed";
-      job.error = "Could not start the downloader. Check that Python and yt-dlp are installed.";
-      job.message = err.message;
-    });
-    child.on("close", async code => {
-      if (job.status === "failed") return;
-      if (code !== 0) {
-        job.status = "failed";
-        job.error = stderr.includes("Unsupported URL")
-          ? "This source is not supported. Try a direct video file URL or another supported public source."
-          : (stderr.trim().split("\n").slice(-2).join(" ").slice(0, 300) || "Download failed.");
-        return;
-      }
-      const entries = await fsp.readdir(dir).catch(() => []);
-      const candidates = entries.filter(name => !name.endsWith(".part") && !name.endsWith(".ytdl"));
-      if (!candidates.length) {
-        job.status = "failed"; job.error = "The download finished but no output file was found."; return;
-      }
-      const full = path.join(dir, candidates[0]);
-      const stat = await fsp.stat(full);
-      if (!stat.isFile() || stat.size === 0) {
-        job.status = "failed"; job.error = "The downloaded file is empty."; return;
-      }
-      job.filePath = full;
-      job.filename = path.basename(full);
-      job.progress = 100;
-      job.status = "completed";
-      job.message = "Ready to download";
-    });
-    res.json({ id });
-  } catch (e) {
-    res.status(400).json({ error: e.message || "Unable to process this URL." });
   }
-});
+}
+setInterval(prune, 5 * 60 * 1000).unref();
 
-app.get("/api/status/:id", (req, res) => {
-  const job = jobs.get(req.params.id);
-  if (!job) return res.status(404).json({ error: "Download job not found or expired." });
-  res.json(publicJob(job));
-});
-app.get("/api/file/:id", async (req, res) => {
-  const job = jobs.get(req.params.id);
-  if (!job || job.status !== "completed" || !job.filePath) {
-    return res.status(404).send("File is not ready or has expired.");
+function runNext() {
+  const active = [...jobs.values()].some(j => j.status === 'downloading');
+  if (active || !queue.length) return;
+  const j = jobs.get(queue.shift());
+  if (!j) return runNext();
+  startJob(j);
+}
+function startJob(job) {
+  job.status = 'downloading';
+  job.message = 'Starting yt-dlp';
+  const out = path.join(job.dir, '%(title).120B [%(id)s].%(ext)s');
+  const args = [
+    '--no-playlist','--newline','--progress','--restrict-filenames','--max-filesize','1G',
+    '--socket-timeout','20','--js-runtimes','deno:' + (process.env.DENO_PATH || '/opt/viceclips-tools/deno'),
+    '--output',out
+  ];
+  if (job.audioOnly) {
+    args.push('-x','--audio-format',job.format,'--audio-quality','0');
+  } else {
+    args.push('-f',QUALITY[job.quality] || QUALITY.best,'--merge-output-format',job.format);
   }
-  res.download(job.filePath, job.filename);
-});
-app.get("/api/health", (_req, res) => res.json({ ok: true }));
+  args.push(job.url);
+  const exe = process.env.YTDLP_PATH || '/opt/viceclips-tools/yt-dlp';
+  let stderr = '';
+  let stdoutBuffer = '';
+  const child = spawn(exe,args,{cwd:job.dir,shell:false,env:{...process.env}});
+  job.child = child;
+  const parse = line => {
+    const p = line.match(/(\d+(?:\.\d+)?)%/);
+    if (p) job.progress = Math.min(99,Math.max(job.progress,Number(p[1])));
+    const dest = line.match(/Destination:\s*(.+)$/);
+    if (dest) job.title = path.basename(dest[1]).slice(0,180);
+    if (/^\[download\]/.test(line)) job.message = line.replace(/^\[download\]\s*/,'').slice(0,180);
+  };
+  child.stdout.on('data',chunk => {
+    stdoutBuffer += chunk.toString();
+    const lines = stdoutBuffer.split(/\r?\n/);
+    stdoutBuffer = lines.pop() || '';
+    lines.forEach(parse);
+  });
+  child.stderr.on('data',chunk => { stderr = (stderr + chunk.toString()).slice(-6000); });
+  child.on('error',err => {
+    job.status = 'failed';
+    job.error = 'Could not start the media downloader: ' + err.message;
+    job.finishedAt = Date.now();
+    job.child = null;
+    runNext();
+  });
+  child.on('close',async code => {
+    job.child = null;
+    if (job.status === 'failed') return;
+    if (code !== 0) {
+      job.status = 'failed';
+      job.error = (stderr.trim().split('\n').slice(-2).join(' ').slice(0,360)) || ('yt-dlp exited with code ' + code);
+      job.finishedAt = Date.now();
+      return runNext();
+    }
+    const entries = await fsp.readdir(job.dir).catch(() => []);
+    const candidates = entries.filter(name => !name.endsWith('.part') && !name.endsWith('.ytdl'));
+    if (!candidates.length) {
+      job.status = 'failed'; job.error = 'The download ended but no media file was created.'; job.finishedAt = Date.now(); return runNext();
+    }
+    const full = path.join(job.dir,candidates[0]);
+    const stat = await fsp.stat(full).catch(() => null);
+    if (!stat || !stat.isFile() || stat.size < 1 || stat.size > MAX_BYTES) {
+      job.status = 'failed'; job.error = 'The resulting file is empty or exceeds the 1 GB limit.'; job.finishedAt = Date.now(); return runNext();
+    }
+    job.filePath = full;
+    job.filename = path.basename(full);
+    job.progress = 100;
+    job.status = 'completed';
+    job.message = 'Ready to download';
+    job.finishedAt = Date.now();
+    runNext();
+  });
+}
+app.get('/api/health',(_req,res) => res.json({ok:true,service:'ViceClips',version:'1.0.0',ffmpeg:fs.existsSync(process.env.FFMPEG_PATH || '/usr/bin/ffmpeg'),privateApiConfigured:(process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN || '').length >= 32}));
+app.get('/api/config',(_req,res) => res.json({service:'ViceClips',version:'1.0.0',privateApiConfigured:(process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN || '').length >= 32}));
 
-app.listen(PORT, "0.0.0.0", () => console.log(`ClipDrop running on port ${PORT}`));
+app.post('/api/download',privateApi,async(req,res) => {
+  try {
+    if (req.body.rightsConfirmed !== true) throw new Error('Confirm that you own this media or have permission to download and edit it.');
+    const url = await validateMediaUrl(String(req.body.url || '').trim());
+    const audioOnly = req.body.mode === 'audio';
+    const quality = String(req.body.quality || 'best');
+    const format = String(req.body.format || (audioOnly ? 'mp3' : 'mp4')).toLowerCase();
+    if (!QUALITY[quality]) throw new Error('Choose a supported video quality.');
+    if (audioOnly ? !AUDIO_EXT.includes(format) : !VIDEO_EXT.includes(format)) throw new Error('Choose a supported output format.');
+    if ([...jobs.values()].filter(j => j.status === 'downloading').length + queue.length >= MAX_ACTIVE + 5) return res.status(429).json({error:'The private download queue is full. Wait for a job to finish.'});
+    const id = crypto.randomUUID();
+    const dir = path.join(ROOT,id);
+    await fsp.mkdir(dir,{recursive:true});
+    const job = {id,dir,url,mode:audioOnly?'audio':'video',audioOnly,quality,format,status:'queued',progress:0,title:'Preparing source',message:'Waiting in queue',createdAt:Date.now()};
+    jobs.set(id,job); queue.push(id); runNext();
+    res.status(202).json({id,status:job.status});
+  } catch(e) { apiError(res,e,400); }
+});
+app.get('/api/status/:id',privateApi,(req,res) => {
+  const j = jobs.get(req.params.id);
+  if (!j) return res.status(404).json({error:'Download job not found or expired.'});
+  res.json(publicJob(j));
+});
+app.get('/api/file/:id',privateApi,(req,res) => {
+  const j = jobs.get(req.params.id);
+  if (!j || j.status !== 'completed' || !j.filePath) return res.status(404).send('The file is not ready or has expired.');
+  res.download(j.filePath,j.filename);
+});
+app.post('/api/clip',privateApi,async(req,res) => {
+  try {
+    const source = jobs.get(String(req.body.sourceId || ''));
+    if (!source || source.status !== 'completed' || !source.filePath || source.audioOnly) throw new Error('Choose a completed video download first.');
+    const start = Number(req.body.start);
+    const end = Number(req.body.end);
+    const duration = end - start;
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || duration < 1 || duration > 180) throw new Error('Choose a clip between 1 and 180 seconds with a valid start and end.');
+    const id = crypto.randomUUID();
+    const dir = path.join(ROOT,'clip-' + id);
+    await fsp.mkdir(dir,{recursive:true});
+    const output = path.join(dir,'ViceClips-' + id + '.mp4');
+    const c = {id,dir,status:'processing',progress:0,message:'Rendering vertical MP4',createdAt:Date.now(),filename:path.basename(output)};
+    clips.set(id,c);
+    const args = ['-hide_banner','-y','-ss',String(start),'-i',source.filePath,'-t',String(duration),
+      '-vf','scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1',
+      '-c:v','libx264','-preset','veryfast','-crf','21','-c:a','aac','-b:a','160k','-movflags','+faststart',output];
+    const child = spawn(process.env.FFMPEG_PATH || '/usr/bin/ffmpeg',args,{shell:false});
+    let stderr = '';
+    child.stderr.on('data',chunk => {
+      stderr += chunk.toString();
+      const t = stderr.match(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/g);
+      if (t && duration) {
+        const last = t[t.length-1].match(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/);
+        if (last) c.progress = Math.min(99,Math.round((Number(last[1])*3600 + Number(last[2])*60 + Number(last[3])) / duration * 100));
+      }
+      if (stderr.length > 5000) stderr = stderr.slice(-3000);
+    });
+    child.on('error',e => { c.status='failed'; c.error='Could not start FFmpeg: ' + e.message; });
+    child.on('close',async code => {
+      if (code !== 0) { c.status='failed'; c.error=(stderr.trim().split('\n').slice(-2).join(' ').slice(0,320)) || 'FFmpeg could not render this clip.'; return; }
+      const stat = await fsp.stat(output).catch(() => null);
+      if (!stat || !stat.size) { c.status='failed'; c.error='FFmpeg created an empty clip.'; return; }
+      c.filePath=output; c.progress=100; c.status='completed'; c.message='Your vertical clip is ready';
+    });
+    res.status(202).json({id});
+  } catch(e) { apiError(res,e,400); }
+});
+app.get('/api/clip/:id',privateApi,(req,res) => {
+  const c = clips.get(req.params.id);
+  if (!c) return res.status(404).json({error:'Clip job not found or expired.'});
+  res.json({id:c.id,status:c.status,progress:c.progress,message:c.message,error:c.error || null,filename:c.filename});
+});
+app.get('/api/clip/:id/file',privateApi,(req,res) => {
+  const c = clips.get(req.params.id);
+  if (!c || c.status !== 'completed' || !c.filePath) return res.status(404).send('Clip is not ready or has expired.');
+  res.download(c.filePath,c.filename);
+});
+app.use(express.static(path.join(__dirname,'public'),{extensions:['html']}));
+app.get('*',(_req,res) => res.sendFile(path.join(__dirname,'public','index.html')));
+app.listen(PORT,'0.0.0.0',() => console.log('ViceClips listening on port ' + PORT));
