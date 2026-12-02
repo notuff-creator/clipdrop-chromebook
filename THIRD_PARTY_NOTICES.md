@@ -1,5 +1,15 @@
 # Third-party notices
 
+## Tyrrrz YoutubeDownloader Core
+
+- Project: https://github.com/Tyrrrz/YoutubeDownloader
+- Component reused: `YoutubeDownloader.Core` source only; the Avalonia desktop UI is not included.
+- Upstream license: MIT License, copyright (c) 2018-2026 Oleksii Holub.
+- The upstream MIT license is included at [vendor/Tyrrrz/LICENSE.txt](vendor/Tyrrrz/LICENSE.txt).
+- Upstream source is vendored under `vendor/Tyrrrz/YoutubeDownloader.Core/`.
+- The original project's published desktop application is YouTube-only. ViceClips calls this Core for YouTube video jobs; other supported platforms continue through yt-dlp.
+- NuGet dependencies: `YoutubeExplode` 6.6.3 and `YoutubeExplode.Converter` 6.6.3, plus `Gress` 2.2.0, `PowerKit` 2.5.0, `PowerKit.Json` 2.5.0 and `TagLibSharp` 2.3.0. Versions are centrally pinned in `Directory.Packages.props`.
+
 ## yt-dlp
 
 - Package: `yt-dlp` 2026.11.23 (official PyPI wheel)
