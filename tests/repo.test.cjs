@@ -107,6 +107,16 @@ test('supported source allowlist includes YouTube and TikTok', () => {
   assert.match(source, /'tiktok\\.com'/);
 });
 
+test('YouTube uses the Tyrrrz bridge while TikTok remains on yt-dlp', () => {
+  const source = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
+  assert.ok(source.includes('function startTyrrrzYoutubeJob(job)'));
+  assert.ok(source.includes('function startYtDlpJob(job)'));
+  assert.ok(source.includes('if (isYouTubeUrl(job.url) && !job.audioOnly)'));
+  assert.ok(source.includes("'tiktok.com'"));
+  const health = source.slice(source.indexOf("app.get('/api/health'"), source.indexOf("app.get('/api/config'"));
+  assert.ok(health.includes('youtubeDownloader:'));
+  assert.ok(health.includes('ytdlp:'));
+});
 test('server module can be imported for integration tests without binding the production port', () => {
   assert.equal(typeof app, 'function');
   assert.equal(typeof app.listen, 'function');
