@@ -9,6 +9,9 @@ const { spawn } = require('child_process');
 const dns = require('dns').promises;
 const net = require('net');
 const crypto = require('crypto');
+const { pipeline } = require('stream/promises');
+const { Readable, Transform } = require('stream');
+const { createClient: createYTSaveClient, selectFormat, jobIdOf, statusOf, downloadUrlOf } = require('./ytsave.cjs');
 
 const app = express();
 const PORT = Number(process.env.PORT) || 10000;
@@ -103,89 +106,141 @@ function runNext() {
   if (!j) return runNext();
   startJob(j);
 }
-function startJob(job) {
-  job.status = 'downloading';
-  job.message = 'Starting yt-dlp';
-  const out = path.join(job.dir, '%(title).120B [%(id)s].%(ext)s');
-  const args = [
-    '--no-playlist','--newline','--progress','--restrict-filenames','--max-filesize','1G',
-    '--socket-timeout','20','--js-runtimes','deno:' + (process.env.DENO_PATH || '/opt/viceclips-tools/deno'),
-    '--output',out
-  ];
-  if (job.audioOnly) {
-    args.push('-x','--audio-format',job.format,'--audio-quality','0');
-  } else {
-    args.push('-f',QUALITY[job.quality] || QUALITY.best,'--merge-output-format',job.format);
-  }
-  args.push(job.url);
-  const exe = process.env.YTDLP_PATH || '/opt/viceclips-tools/yt-dlp';
-  let stderr = '';
-  let stdoutBuffer = '';
-  let stderrBuffer = '';
-  const child = spawn(exe,args,{cwd:job.dir,shell:false,env:{...process.env}});
-  job.child = child;
-  const parse = line => {
-    const p = line.match(/(\d+(?:\.\d+)?)%/);
-    if (p) job.progress = Math.min(99,Math.max(job.progress,Number(p[1])));
-    const dest = line.match(/Destination:\s*(.+)$/);
-    if (dest) job.title = path.basename(dest[1]).slice(0,180);
-    if (/^\[download\]/.test(line)) job.message = line.replace(/^\[download\]\s*/,'').slice(0,180);
-  };
-  const consumeProgress = (bufferName, chunk) => {
-    let buffer = bufferName === 'stdout' ? stdoutBuffer : stderrBuffer;
-    buffer += chunk.toString();
-    const lines = buffer.split(/[\r\n]+/);
-    buffer = lines.pop() || '';
-    lines.forEach(parse);
-    if (bufferName === 'stdout') stdoutBuffer = buffer;
-    else stderrBuffer = buffer;
-  };
-  child.stdout.on('data',chunk => consumeProgress('stdout', chunk));
-  child.stderr.on('data',chunk => {
-    stderr = (stderr + chunk.toString()).slice(-6000);
-    consumeProgress('stderr', chunk);
-  });
-  child.on('error',err => {
-    job.status = 'failed';
-    job.error = 'Could not start the media downloader: ' + err.message;
-    job.finishedAt = Date.now();
-    job.child = null;
-    runNext();
-  });
-  child.on('close',async code => {
-    job.child = null;
-    if (job.status === 'failed') return;
-    if (code !== 0) {
-      job.status = 'failed';
-      job.error = (stderr.trim().split('\n').slice(-2).join(' ').slice(0,360)) || ('yt-dlp exited with code ' + code);
-      job.finishedAt = Date.now();
-      return runNext();
-    }
-    const entries = await fsp.readdir(job.dir).catch(() => []);
-    const allowedExt = new Set(['mp4','webm','mkv','mp3','m4a','opus','flac','wav']);
-    const candidates = entries.filter(name => {
-      const ext = path.extname(name).slice(1).toLowerCase();
-      return allowedExt.has(ext) && !name.endsWith('.part') && !name.endsWith('.ytdl');
-    });
-    if (!candidates.length) {
-      job.status = 'failed'; job.error = 'The download ended but no finished media file was found.'; job.finishedAt = Date.now(); return runNext();
-    }
-    const selected = candidates.find(name => path.extname(name).slice(1).toLowerCase() === job.format) || candidates[0];
-    const full = path.join(job.dir,selected);
-    const stat = await fsp.stat(full).catch(() => null);
-    if (!stat || !stat.isFile() || stat.size < 1 || stat.size > MAX_BYTES) {
-      job.status = 'failed'; job.error = 'The resulting file is empty or exceeds the 1 GB limit.'; job.finishedAt = Date.now(); return runNext();
-    }
-    job.filePath = full;
-    job.filename = path.basename(full);
-    job.progress = 100;
-    job.status = 'completed';
-    job.message = 'Ready to download';
-    job.finishedAt = Date.now();
-    runNext();
-  });
+
+function sleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
+function safeFilename(value) {
+  const clean = String(value || 'viceclips-download').normalize('NFKC')
+    .replace(/[\\/:*?"<>|\\u0000-\\u001f]/g, '_').replace(/\\s+/g, ' ').trim().slice(0, 100);
+  return clean || 'viceclips-download';
 }
-app.get('/api/health',(_req,res) => res.json({ok:true,service:'ViceClips',version:'1.0.0',ffmpeg:fs.existsSync(process.env.FFMPEG_PATH || '/usr/bin/ffmpeg'),privateApiConfigured:(process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN || '').length >= 32}));
+async function validateSignedDownloadUrl(raw) {
+  let url;
+  try { url = new URL(raw); } catch { throw new Error('YTSave returned an invalid download link.'); }
+  if (url.protocol !== 'https:' || url.username || url.password || url.port) throw new Error('YTSave returned a download link that failed security validation.');
+  let addresses;
+  try { addresses = await dns.lookup(url.hostname, { all: true }); } catch { throw new Error('The YTSave download host could not be resolved.'); }
+  if (!addresses.length || addresses.some(item =>
+    (net.isIPv4(item.address) && privateIPv4(item.address)) ||
+    (net.isIPv6(item.address) && privateIPv6(item.address)))) {
+    throw new Error('The YTSave download link resolved to a non-public address and was blocked.');
+  }
+  return url;
+}
+async function downloadYTSaveResult(job, rawUrl) {
+  let current = await validateSignedDownloadUrl(rawUrl);
+  let response;
+  for (let redirects = 0; redirects <= 4; redirects++) {
+    response = await fetch(current, { redirect: 'manual', signal: AbortSignal.timeout(120000) });
+    if (![301,302,303,307,308].includes(response.status)) break;
+    const location = response.headers.get('location');
+    if (!location || redirects === 4) throw new Error('YTSave returned too many or invalid download redirects.');
+    current = await validateSignedDownloadUrl(new URL(location, current).toString());
+  }
+  if (!response || !response.ok || !response.body) throw new Error('YTSave could not deliver the prepared media (HTTP ' + (response ? response.status : 'network error') + ').');
+  const declaredSize = Number(response.headers.get('content-length') || 0);
+  if (declaredSize > MAX_BYTES) {
+    response.body.cancel().catch(() => {});
+    throw new Error('The prepared media exceeds the 1 GB ViceClips file limit.');
+  }
+  const ext = String(job.outputExt || job.format || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const allowed = job.audioOnly ? AUDIO_EXT : VIDEO_EXT;
+  const safeExt = allowed.includes(ext) ? ext : (job.audioOnly ? 'm4a' : 'mp4');
+  const filename = safeFilename(job.title) + '.' + safeExt;
+  const output = path.join(job.dir, filename);
+  let received = 0;
+  const meter = new Transform({
+    transform(chunk, _encoding, callback) {
+      received += chunk.length;
+      if (received > MAX_BYTES) return callback(new Error('The prepared media exceeds the 1 GB ViceClips file limit.'));
+      if (declaredSize > 0) job.progress = Math.min(98, Math.round(received / declaredSize * 95) + 3);
+      callback(null, chunk);
+    }
+  });
+  try {
+    await pipeline(Readable.fromWeb(response.body), meter, fs.createWriteStream(output, { flags: 'wx' }));
+  } catch (error) {
+    await fsp.rm(output, { force: true }).catch(() => {});
+    throw error;
+  }
+  const stat = await fsp.stat(output).catch(() => null);
+  if (!stat || !stat.isFile() || stat.size < 1 || stat.size > MAX_BYTES) {
+    await fsp.rm(output, { force: true }).catch(() => {});
+    throw new Error('YTSave returned an empty or oversized media file.');
+  }
+  job.filePath = output;
+  job.filename = filename;
+}
+async function startYTSaveJob(job) {
+  try {
+    const client = createYTSaveClient({ apiKey: process.env.YTSAVE_API_KEY });
+    job.status = 'downloading'; job.progress = 2; job.message = 'Resolving source with YTSave';
+    const resolvedPayload = await client.resolve(job.url);
+    const resolved = resolvedPayload.result && typeof resolvedPayload.result === 'object' ? resolvedPayload.result : resolvedPayload;
+    job.title = String(resolved.title || job.title || 'ViceClips download').slice(0, 180);
+    const selected = selectFormat(resolved.formats, { audioOnly: job.audioOnly, format: job.format, quality: job.quality });
+    if (!selected || selected.id === undefined || selected.id === null) throw new Error('YTSave returned a format without an identifier.');
+    job.outputExt = String(selected.container || selected.ext || job.format).toLowerCase();
+    job.message = 'Submitting secure download job to YTSave'; job.progress = 5;
+    const created = await client.createJob(job.url, selected.id);
+    const providerJobId = jobIdOf(created);
+    job.provider = 'ytsave'; job.message = 'YTSave accepted the job'; job.progress = 8;
+    let delayMs = 1200;
+    const deadline = Date.now() + 25 * 60 * 1000;
+    while (Date.now() < deadline) {
+      await sleep(delayMs);
+      let statusPayload;
+      try {
+        statusPayload = await client.getJob(providerJobId);
+      } catch (error) {
+        if (error && (error.status === 429 || error.status === 503)) {
+          const retry = Math.max(1000, Math.min(30000, (error.retryAfterSeconds || Math.ceil(delayMs / 1000)) * 1000));
+          job.message = 'YTSave is busy — retrying status check';
+          await sleep(retry);
+          continue;
+        }
+        throw error;
+      }
+      const state = statusOf(statusPayload);
+      const data = statusPayload.job && typeof statusPayload.job === 'object' ? statusPayload.job : statusPayload;
+      const reportedProgress = Number(data.progress);
+      if (Number.isFinite(reportedProgress)) job.progress = Math.max(job.progress, Math.min(94, reportedProgress));
+      if (state === 'failed') {
+        const detail = data.error && (data.error.message || data.error.code);
+        throw new Error(detail || data.error_message || 'YTSave could not prepare this media.');
+      }
+      if (state === 'expired') throw new Error('The YTSave preparation expired. Add the link again to create a fresh job.');
+      if (state === 'ready') {
+        const signedUrl = downloadUrlOf(statusPayload);
+        if (!signedUrl) throw new Error('YTSave marked the job ready but did not include a signed download URL.');
+        job.message = 'Downloading prepared file from YTSave'; job.progress = Math.max(job.progress, 95);
+        await downloadYTSaveResult(job, signedUrl);
+        job.progress = 100; job.status = 'completed'; job.message = 'Ready to download'; job.finishedAt = Date.now();
+        return;
+      }
+      if (!['queued','extracting','processing',''].includes(state)) throw new Error('YTSave returned an unsupported job state: ' + state);
+      job.message = state ? 'YTSave: ' + state : 'Waiting for YTSave';
+      job.progress = Math.max(job.progress, state === 'processing' ? 35 : state === 'extracting' ? 18 : 10);
+      delayMs = Math.min(8000, Math.round(delayMs * 1.35));
+    }
+    throw new Error('YTSave took too long to prepare this download. Please try again later.');
+  } catch (error) {
+    job.status = 'failed';
+    job.error = error && error.message ? error.message : 'YTSave download failed.';
+    job.finishedAt = Date.now();
+  } finally {
+    runNext();
+  }
+}
+function startJob(job) {
+  if (!process.env.YTSAVE_API_KEY) {
+    job.status = 'failed';
+    job.error = 'YTSave is not connected yet. Add YTSAVE_API_KEY in Render → Environment, then redeploy.';
+    job.finishedAt = Date.now();
+    return runNext();
+  }
+  startYTSaveJob(job);
+}
+app.get('/api/health',(_req,res) => res.json({ok:true,service:'ViceClips',version:'1.0.0',ffmpeg:fs.existsSync(process.env.FFMPEG_PATH || '/usr/bin/ffmpeg'),privateApiConfigured:(process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN || '').length >= 32,ytsaveConfigured:!!process.env.YTSAVE_API_KEY}));
 app.get('/api/config',(_req,res) => res.json({service:'ViceClips',version:'1.0.0',privateApiConfigured:(process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN || '').length >= 32}));
 
 app.post('/api/download',privateApi,async(req,res) => {
