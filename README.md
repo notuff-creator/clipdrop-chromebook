@@ -10,12 +10,13 @@ The ClipDrop Chromebook project has been repurposed as ViceClips. This repositor
 - Video quality and audio/video output choices.
 - A manual vertical clip maker for video sources downloaded through the app.
 - A private backend token for downloader and clip-rendering API routes.
-- A Docker deployment for Node.js, the official yt-dlp Python package, yt-dlp-ejs, Deno, FFmpeg and FFprobe.
-- YouTube and TikTok extraction through yt-dlp's maintained built-in extractors, with no downloader API key.
+- A Docker deployment for Node.js, .NET 11, the Tyrrrz YouTube bridge, yt-dlp, Deno, FFmpeg and FFprobe.
+- YouTube video downloads through the reusable `YoutubeDownloader.Core` from [Tyrrrz/YoutubeDownloader](https://github.com/Tyrrrz/YoutubeDownloader) (MIT).
+- TikTok, Twitch, Kick and other supported sources through the official yt-dlp Python package (Unlicense); no downloader API key is required.
 
 ## Architecture
 
-The Chromebook runs the website. The Linux Docker service performs media downloads and FFmpeg rendering. No Chromebook terminal, Linux mode, Node.js, yt-dlp or FFmpeg installation is required.
+The Chromebook runs the website. The Render Docker service performs media downloads and FFmpeg rendering. YouTube video jobs use the vendored Tyrrrz Core bridge; TikTok and the other supported platforms use yt-dlp. No Chromebook terminal, Linux mode, Node.js, .NET, yt-dlp or FFmpeg installation is required on the Chromebook.
 
 ## Deploy
 
@@ -41,8 +42,9 @@ The Render Blueprint currently uses the Free plan for an initial deployment test
 ## Limitations
 
 - This private starter includes manual trim and vertical rendering, not automated AI highlight detection, transcript-based clip ranking, auto-captioning, or full multi-track editing.
-- Downloads support public media URLs from YouTube, TikTok, Vimeo, Dailymotion, SoundCloud, Twitch and Kick when yt-dlp can access the source without login, cookies, DRM, paywalls or access-control bypasses. Extractors and platform availability can change at any time.
-- The downloader is the official yt-dlp Python package (Unlicense) plus yt-dlp-ejs (Unlicense with MIT/ISC components). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The small pytube repository linked in the request was not copied because it contains no license file and only implements YouTube downloads.
+- YouTube videos are handled by the MIT-licensed Tyrrrz `YoutubeDownloader.Core` code; TikTok, Vimeo, Dailymotion, SoundCloud, Twitch and Kick use yt-dlp when their public extractors can access the URL without login, cookies, DRM, paywalls or access-control bypasses. Extractors and platform availability can change.
+- See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the copied Tyrrrz MIT license, package versions and yt-dlp notices. The upstream Tyrrrz repository is a desktop app; ViceClips reuses its Core downloader library, not its Avalonia desktop UI.
+- The small pytube repository linked earlier was not copied because it has no license file and only implements YouTube downloads.
 - Open-source licensing applies to the downloader software, not to videos. It does not grant permission to download, copy, edit or republish copyrighted content; use only media you own or are licensed to use.
 - A rights checkbox records your confirmation; it does not prove or create permission.
 - Jobs and files are held in temporary server storage and are cleared after the retention window or a restart.
