@@ -1,23 +1,15 @@
 {
   "id": "/",
-  "name": "ClipDrop Video Downloader",
-  "short_name": "ClipDrop",
-  "description": "ClipDrop video downloader",
+  "name": "ViceClips — Private Creator Studio",
+  "short_name": "ViceClips",
+  "description": "Private creator workspace for importing media and making vertical clips.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#080c0a",
-  "theme_color": "#090d0b",
-  "icons": [
-    {
-      "src": "/icons/icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png"
-    },
-    {
-      "src": "/icons/icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png"
-    }
-  ]
+  "display_override": ["standalone", "minimal-ui"],
+  "background_color": "#101115",
+  "theme_color": "#101115",
+  "orientation": "any",
+  "icons": [{"src": "/icons/viceclips.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}],
+  "categories": ["video", "productivity", "utilities"]
 }
