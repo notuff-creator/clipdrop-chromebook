@@ -118,7 +118,7 @@ function startJob(job) {
     args.push('-f',QUALITY[job.quality] || QUALITY.best,'--merge-output-format',job.format);
   }
   args.push(job.url);
-  const exe = process.env.YTDLP_PATH || '/opt/viceclips-tools/yt-dlp';
+  const exe = process.env.YTDLP_PATH || '/opt/viceclips-venv/bin/yt-dlp';
   let stderr = '';
   let stdoutBuffer = '';
   let stderrBuffer = '';
