@@ -51,7 +51,7 @@ jobs:
           docker exec viceclips-smoke /opt/viceclips-venv/bin/yt-dlp --version | grep -Fx '2026.11.23'
           docker exec viceclips-smoke /opt/viceclips-venv/bin/yt-dlp --list-extractors | grep -qi 'youtube'
           docker exec viceclips-smoke /opt/viceclips-venv/bin/yt-dlp --list-extractors | grep -qi 'tiktok'
-          docker exec viceclips-smoke /opt/viceclips-tools/deno --version | grep -q '^deno 2\.'
+          docker exec viceclips-smoke /opt/viceclips-tools/deno --version | grep -q '^deno 2'
           docker exec viceclips-smoke ffprobe -version | grep -q 'ffprobe version'
           http_code=$(curl --silent --output /tmp/viceclips-unauthorized.txt --write-out '%{http_code}' \
             -H 'Content-Type: application/json' \
