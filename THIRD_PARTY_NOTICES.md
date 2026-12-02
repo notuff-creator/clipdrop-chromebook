@@ -8,7 +8,8 @@
 - The upstream MIT license is included at [vendor/Tyrrrz/LICENSE.txt](vendor/Tyrrrz/LICENSE.txt).
 - Upstream source is vendored under `vendor/Tyrrrz/YoutubeDownloader.Core/`.
 - The original project's published desktop application is YouTube-only. ViceClips calls this Core for YouTube video jobs; other supported platforms continue through yt-dlp.
-- NuGet dependencies: `YoutubeExplode` 6.6.3 and `YoutubeExplode.Converter` 6.6.3, plus `Gress` 2.2.0, `PowerKit` 2.5.0, `PowerKit.Json` 2.5.0 and `TagLibSharp` 2.3.0. Versions are centrally pinned in `Directory.Packages.props`.
+- NuGet dependencies used by the server bridge: `YoutubeExplode` 6.6.3, `YoutubeExplode.Converter` 6.6.3, `Gress` 2.2.0 and `PowerKit` 2.5.0. Versions are centrally pinned in `Directory.Packages.props`.
+- The upstream Core's optional `Tagging/` metadata files are excluded from the server build because ViceClips only uses resolving and downloading. This avoids pulling the unused `TagLibSharp` LGPL component into the deployed bridge.
 
 ## yt-dlp
 
