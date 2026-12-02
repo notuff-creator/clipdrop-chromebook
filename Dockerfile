@@ -17,11 +17,10 @@ RUN set -eux; \
     printf '%s  %s\n' '249ddb058234276bc449b9cd9492aad9f133bda5923c61a9e39983ae114ef17d' '/opt/viceclips-tools/yt-dlp' | sha256sum -c -; \
     chmod 755 /opt/viceclips-tools/yt-dlp; \
     curl -fsSL https://github.com/denoland/deno/releases/download/v2.9.8/deno-x86_64-unknown-linux-gnu.zip -o /tmp/deno.zip; \
-    curl -fsSL https://github.com/denoland/deno/releases/download/v2.9.8/deno-x86_64-unknown-linux-gnu.zip.sha256sum -o /tmp/deno.zip.sha256sum; \
-    cd /tmp && sha256sum -c deno.zip.sha256sum; \
+    printf '%s  %s\n' 'e890975bc2549807bbcc0b584ffafda72cc7c93349dd99c80483dd784f6c4609' '/tmp/deno.zip' | sha256sum -c -; \
     unzip -q /tmp/deno.zip -d /tmp/deno-unpack; \
     install -m 755 /tmp/deno-unpack/deno /opt/viceclips-tools/deno; \
-    rm -rf /tmp/deno.zip /tmp/deno.zip.sha256sum /tmp/deno-unpack; \
+    rm -rf /tmp/deno.zip /tmp/deno-unpack; \
     /opt/viceclips-tools/yt-dlp --version | grep -Fx '2026.11.23'; \
     /opt/viceclips-tools/deno --version | head -n 1 | grep -E '^deno 2\.'; \
     ffmpeg -version | head -n 1; \

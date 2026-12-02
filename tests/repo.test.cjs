@@ -2,25 +2,105 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
+const { once } = require('node:events');
+
 const root = path.join(__dirname, '..');
-test('ViceClips app branding replaces ClipDrop branding', () => {
-  const html = fs.readFileSync(path.join(root,'public/index.html'),'utf8');
-  assert.match(html,/ViceClips/);
-  assert.doesNotMatch(html,/ClipDrop/);
+const TOKEN = 'viceclips-test-token-0123456789abcdef0123456789abcdef';
+process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN = TOKEN;
+const app = require('../server');
+let server;
+let base;
+
+test.before(async () => {
+  server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  base = 'http://127.0.0.1:' + server.address().port;
 });
-test('private downloader requires rights attestation and token', () => {
-  const server = fs.readFileSync(path.join(root,'server.js'),'utf8');
-  assert.match(server,/rightsConfirmed !== true/);
-  assert.match(server,/X-ViceClips-Private-Token/);
+test.after(async () => {
+  if (server) await new Promise(resolve => server.close(resolve));
 });
-test('clip studio exposes vertical FFmpeg rendering', () => {
-  const server = fs.readFileSync(path.join(root,'server.js'),'utf8');
-  assert.match(server,/scale=1080:1920/);
-  assert.match(server,/app\\.post\\('\\/api\\/clip'/);
+
+async function call(route, options = {}) {
+  return fetch(base + route, options);
+}
+function auth(extra = {}) {
+  return Object.assign({'X-ViceClips-Private-Token': TOKEN}, extra);
+}
+
+test('ViceClips web app and PWA shell are served', async () => {
+  const response = await call('/');
+  const html = await response.text();
+  assert.equal(response.status, 200);
+  assert.match(html, /ViceClips — Creator Studio/);
+  assert.doesNotMatch(html, /ClipDrop/);
+  const script = html.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(script, 'main application script exists');
+  assert.doesNotThrow(() => new vm.Script(script[1]), 'main application script parses');
+  const manifest = await call('/manifest.webmanifest');
+  assert.equal(manifest.status, 200);
+  assert.match(await manifest.text(), /ViceClips/);
 });
-test('ChromeOS PWA manifest and offline shell use ViceClips names', () => {
-  const manifest = fs.readFileSync(path.join(root,'public/manifest.webmanifest'),'utf8');
-  const sw = fs.readFileSync(path.join(root,'public/service-worker.js'),'utf8');
-  assert.match(manifest,/ViceClips/);
-  assert.match(sw,/viceclips-private-v1/);
+
+test('health endpoint confirms service identity', async () => {
+  const response = await call('/api/health');
+  const data = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(data.ok, true);
+  assert.equal(data.service, 'ViceClips');
+});
+
+test('download endpoints reject requests without the private token', async () => {
+  const response = await call('/api/download', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({url:'https://youtube.com/watch?v=abc',rightsConfirmed:true})
+  });
+  assert.equal(response.status, 401);
+});
+
+test('download endpoint requires explicit rights confirmation', async () => {
+  const response = await call('/api/download', {
+    method: 'POST',
+    headers: auth({'Content-Type':'application/json'}),
+    body: JSON.stringify({url:'https://youtube.com/watch?v=abc',rightsConfirmed:false})
+  });
+  assert.equal(response.status, 400);
+  assert.match((await response.json()).error, /rights/i);
+});
+
+test('download endpoint rejects unsupported source domains', async () => {
+  const response = await call('/api/download', {
+    method: 'POST',
+    headers: auth({'Content-Type':'application/json'}),
+    body: JSON.stringify({url:'https://example.com/video.mp4',rightsConfirmed:true,quality:'best',mode:'video',format:'mp4'})
+  });
+  assert.equal(response.status, 400);
+  assert.match((await response.json()).error, /supported public-source list/i);
+});
+
+test('clip endpoint requires an existing completed video source', async () => {
+  const response = await call('/api/clip', {
+    method: 'POST',
+    headers: auth({'Content-Type':'application/json'}),
+    body: JSON.stringify({sourceId:'missing',start:0,end:10})
+  });
+  assert.equal(response.status, 400);
+  assert.match((await response.json()).error, /completed video/i);
+});
+
+test('file-ticket endpoint requires authentication', async () => {
+  const response = await call('/api/file-ticket/missing', {method:'POST'});
+  assert.equal(response.status, 401);
+});
+
+test('backend token is never returned from public health data', async () => {
+  const data = await (await call('/api/health')).json();
+  assert.equal(Object.hasOwn(data,'token'), false);
+  assert.equal(Object.hasOwn(data,'accessToken'), false);
+});
+
+test('server module can be imported for integration tests without binding the production port', () => {
+  assert.equal(typeof app, 'function');
+  assert.equal(typeof app.listen, 'function');
 });

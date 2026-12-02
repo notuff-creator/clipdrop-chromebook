@@ -15,6 +15,7 @@ const PORT = Number(process.env.PORT) || 10000;
 const ROOT = path.join(os.tmpdir(), 'viceclips-jobs');
 const jobs = new Map();
 const clips = new Map();
+const downloadTickets = new Map();
 const queue = [];
 const MAX_ACTIVE = 1;
 const MAX_BYTES = 1024 * 1024 * 1024;
@@ -79,6 +80,7 @@ function publicJob(j) {
 }
 function prune() {
   const now = Date.now();
+  for (const [ticket, grant] of downloadTickets) if (grant.expiresAt <= now) downloadTickets.delete(ticket);
   for (const [id, j] of jobs) {
     if (now - j.createdAt > TTL_MS && j.status !== 'downloading') {
       if (j.dir) fsp.rm(j.dir, { recursive: true, force: true }).catch(() => {});
@@ -119,6 +121,7 @@ function startJob(job) {
   const exe = process.env.YTDLP_PATH || '/opt/viceclips-tools/yt-dlp';
   let stderr = '';
   let stdoutBuffer = '';
+  let stderrBuffer = '';
   const child = spawn(exe,args,{cwd:job.dir,shell:false,env:{...process.env}});
   job.child = child;
   const parse = line => {
@@ -128,13 +131,20 @@ function startJob(job) {
     if (dest) job.title = path.basename(dest[1]).slice(0,180);
     if (/^\[download\]/.test(line)) job.message = line.replace(/^\[download\]\s*/,'').slice(0,180);
   };
-  child.stdout.on('data',chunk => {
-    stdoutBuffer += chunk.toString();
-    const lines = stdoutBuffer.split(/\r?\n/);
-    stdoutBuffer = lines.pop() || '';
+  const consumeProgress = (bufferName, chunk) => {
+    let buffer = bufferName === 'stdout' ? stdoutBuffer : stderrBuffer;
+    buffer += chunk.toString();
+    const lines = buffer.split(/[\r\n]+/);
+    buffer = lines.pop() || '';
     lines.forEach(parse);
+    if (bufferName === 'stdout') stdoutBuffer = buffer;
+    else stderrBuffer = buffer;
+  };
+  child.stdout.on('data',chunk => consumeProgress('stdout', chunk));
+  child.stderr.on('data',chunk => {
+    stderr = (stderr + chunk.toString()).slice(-6000);
+    consumeProgress('stderr', chunk);
   });
-  child.stderr.on('data',chunk => { stderr = (stderr + chunk.toString()).slice(-6000); });
   child.on('error',err => {
     job.status = 'failed';
     job.error = 'Could not start the media downloader: ' + err.message;
@@ -152,11 +162,16 @@ function startJob(job) {
       return runNext();
     }
     const entries = await fsp.readdir(job.dir).catch(() => []);
-    const candidates = entries.filter(name => !name.endsWith('.part') && !name.endsWith('.ytdl'));
+    const allowedExt = new Set(['mp4','webm','mkv','mp3','m4a','opus','flac','wav']);
+    const candidates = entries.filter(name => {
+      const ext = path.extname(name).slice(1).toLowerCase();
+      return allowedExt.has(ext) && !name.endsWith('.part') && !name.endsWith('.ytdl');
+    });
     if (!candidates.length) {
-      job.status = 'failed'; job.error = 'The download ended but no media file was created.'; job.finishedAt = Date.now(); return runNext();
+      job.status = 'failed'; job.error = 'The download ended but no finished media file was found.'; job.finishedAt = Date.now(); return runNext();
     }
-    const full = path.join(job.dir,candidates[0]);
+    const selected = candidates.find(name => path.extname(name).slice(1).toLowerCase() === job.format) || candidates[0];
+    const full = path.join(job.dir,selected);
     const stat = await fsp.stat(full).catch(() => null);
     if (!stat || !stat.isFile() || stat.size < 1 || stat.size > MAX_BYTES) {
       job.status = 'failed'; job.error = 'The resulting file is empty or exceeds the 1 GB limit.'; job.finishedAt = Date.now(); return runNext();
@@ -196,7 +211,19 @@ app.get('/api/status/:id',privateApi,(req,res) => {
   if (!j) return res.status(404).json({error:'Download job not found or expired.'});
   res.json(publicJob(j));
 });
-app.get('/api/file/:id',privateApi,(req,res) => {
+app.post('/api/file-ticket/:id',privateApi,(req,res) => {
+  const j = jobs.get(req.params.id);
+  if (!j || j.status !== 'completed' || !j.filePath) return res.status(404).json({error:'The file is not ready or has expired.'});
+  const ticket = crypto.randomBytes(32).toString('hex');
+  downloadTickets.set(ticket,{kind:'source',id:j.id,expiresAt:Date.now()+5*60*1000});
+  res.json({url:'/api/file/'+encodeURIComponent(j.id)+'?ticket='+ticket});
+});
+app.get('/api/file/:id',(req,res) => {
+  const ticket = String(req.query.ticket || '');
+  const grant = downloadTickets.get(ticket);
+  if (!grant || grant.kind !== 'source' || grant.id !== req.params.id || grant.expiresAt <= Date.now()) {
+    return res.status(401).send('Download link is invalid or expired. Request a new link in ViceClips.');
+  }
   const j = jobs.get(req.params.id);
   if (!j || j.status !== 'completed' || !j.filePath) return res.status(404).send('The file is not ready or has expired.');
   res.download(j.filePath,j.filename);
@@ -244,11 +271,26 @@ app.get('/api/clip/:id',privateApi,(req,res) => {
   if (!c) return res.status(404).json({error:'Clip job not found or expired.'});
   res.json({id:c.id,status:c.status,progress:c.progress,message:c.message,error:c.error || null,filename:c.filename});
 });
-app.get('/api/clip/:id/file',privateApi,(req,res) => {
+app.post('/api/clip/:id/file-ticket',privateApi,(req,res) => {
+  const c = clips.get(req.params.id);
+  if (!c || c.status !== 'completed' || !c.filePath) return res.status(404).json({error:'Clip is not ready or has expired.'});
+  const ticket = crypto.randomBytes(32).toString('hex');
+  downloadTickets.set(ticket,{kind:'clip',id:c.id,expiresAt:Date.now()+5*60*1000});
+  res.json({url:'/api/clip/'+encodeURIComponent(c.id)+'/file?ticket='+ticket});
+});
+app.get('/api/clip/:id/file',(req,res) => {
+  const ticket = String(req.query.ticket || '');
+  const grant = downloadTickets.get(ticket);
+  if (!grant || grant.kind !== 'clip' || grant.id !== req.params.id || grant.expiresAt <= Date.now()) {
+    return res.status(401).send('Clip link is invalid or expired. Request a new link in ViceClips.');
+  }
   const c = clips.get(req.params.id);
   if (!c || c.status !== 'completed' || !c.filePath) return res.status(404).send('Clip is not ready or has expired.');
   res.download(c.filePath,c.filename);
 });
 app.use(express.static(path.join(__dirname,'public'),{extensions:['html']}));
 app.get('*',(_req,res) => res.sendFile(path.join(__dirname,'public','index.html')));
-app.listen(PORT,'0.0.0.0',() => console.log('ViceClips listening on port ' + PORT));
+if (require.main === module) {
+  app.listen(PORT,'0.0.0.0',() => console.log('ViceClips listening on port ' + PORT));
+}
+module.exports = app;
