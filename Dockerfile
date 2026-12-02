@@ -31,7 +31,7 @@ RUN set -eux; \
     /opt/viceclips-venv/bin/yt-dlp --version | grep -Fx '2026.11.23'; \
     /opt/viceclips-venv/bin/yt-dlp --list-extractors | grep -qi 'youtube'; \
     /opt/viceclips-venv/bin/yt-dlp --list-extractors | grep -qi 'tiktok'; \
-    /opt/viceclips-tools/deno --version | head -n 1 | grep -E '^deno 2\.'; \
+    /opt/viceclips-tools/deno --version | head -n 1 | grep -q '^deno 2'; \
     ffmpeg -version | head -n 1; \
     ffprobe -version | head -n 1
 
