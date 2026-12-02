@@ -19,3 +19,7 @@ services:
         value: /opt/viceclips-venv/bin/yt-dlp
       - key: DENO_PATH
         value: /opt/viceclips-tools/deno
+      - key: DOTNET_PATH
+        value: /usr/share/dotnet/dotnet
+      - key: YOUTUBE_DOWNLOADER_DLL
+        value: /opt/viceclips-youtube/DownloaderBridge.dll
