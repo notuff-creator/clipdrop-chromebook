@@ -47,11 +47,15 @@ jobs:
           grep -q '"ffmpeg":true' /tmp/viceclips-health.json
           grep -q '"ytdlp":true' /tmp/viceclips-health.json
           grep -q '"deno":true' /tmp/viceclips-health.json
+          grep -q '"youtubeDownloader":true' /tmp/viceclips-health.json
+          grep -q '"dotnet":true' /tmp/viceclips-health.json
           curl --silent --fail http://127.0.0.1:10000/ | grep -q 'ViceClips'
           docker exec viceclips-smoke /opt/viceclips-venv/bin/yt-dlp --version | grep -Fx '2026.11.23'
           docker exec viceclips-smoke /opt/viceclips-venv/bin/yt-dlp --list-extractors | grep -qi 'youtube'
           docker exec viceclips-smoke /opt/viceclips-venv/bin/yt-dlp --list-extractors | grep -qi 'tiktok'
           docker exec viceclips-smoke /opt/viceclips-tools/deno --version | grep -q '^deno 2'
+          docker exec viceclips-smoke /usr/share/dotnet/dotnet --list-runtimes | grep -q 'Microsoft.NETCore.App 11'
+          docker exec viceclips-smoke test -s /opt/viceclips-youtube/DownloaderBridge.dll
           docker exec viceclips-smoke ffprobe -version | grep -q 'ffprobe version'
           http_code=$(curl --silent --output /tmp/viceclips-unauthorized.txt --write-out '%{http_code}' \
             -H 'Content-Type: application/json' \
