@@ -16,6 +16,6 @@ services:
       - key: FFPROBE_PATH
         value: /usr/bin/ffprobe
       - key: YTDLP_PATH
-        value: /opt/viceclips-tools/yt-dlp
+        value: /opt/viceclips-venv/bin/yt-dlp
       - key: DENO_PATH
         value: /opt/viceclips-tools/deno
