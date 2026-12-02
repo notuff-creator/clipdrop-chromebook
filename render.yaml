@@ -2,7 +2,7 @@ services:
   - type: web
     name: viceclips-private-chromebook
     runtime: docker
-    plan: starter
+    plan: free
     dockerfilePath: ./Dockerfile
     healthCheckPath: /api/health
     autoDeploy: true
