@@ -103,7 +103,7 @@ function runNext() {
   if (!j) return runNext();
   startJob(j);
 }
-function startJob(job) {
+function startYtDlpJob(job) {
   job.status = 'downloading';
   job.message = 'Starting yt-dlp';
   const out = path.join(job.dir, '%(title).120B [%(id)s].%(ext)s');
@@ -185,8 +185,90 @@ function startJob(job) {
     runNext();
   });
 }
-app.get('/api/health',(_req,res) => res.json({ok:true,service:'ViceClips',version:'1.0.0',ffmpeg:fs.existsSync(process.env.FFMPEG_PATH || '/usr/bin/ffmpeg'),ytdlp:fs.existsSync(process.env.YTDLP_PATH || '/opt/viceclips-venv/bin/yt-dlp'),deno:fs.existsSync(process.env.DENO_PATH || '/opt/viceclips-tools/deno'),privateApiConfigured:(process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN || '').length >= 32}));
-app.get('/api/config',(_req,res) => res.json({service:'ViceClips',version:'1.0.0',privateApiConfigured:(process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN || '').length >= 32,ytdlpConfigured:fs.existsSync(process.env.YTDLP_PATH || '/opt/viceclips-venv/bin/yt-dlp')}));
+
+function isYouTubeUrl(raw) {
+  try {
+    const host = new URL(raw).hostname.toLowerCase().replace(/^www\\./, '');
+    return host === 'youtube.com' || host.endsWith('.youtube.com') || host === 'youtu.be';
+  } catch {
+    return false;
+  }
+}
+
+function startTyrrrzYoutubeJob(job) {
+  job.status = 'downloading';
+  job.progress = 1;
+  job.message = 'Resolving YouTube video with Tyrrrz Downloader';
+  const extension = VIDEO_EXT.includes(job.format) ? job.format : 'mp4';
+  const output = path.join(job.dir, 'ViceClips-' + job.id + '.' + extension);
+  const executable = process.env.DOTNET_PATH || '/usr/share/dotnet/dotnet';
+  const assembly = process.env.YOUTUBE_DOWNLOADER_DLL || '/opt/viceclips-youtube/DownloaderBridge.dll';
+  const child = spawn(executable, [assembly, job.url, output, job.quality, extension], {
+    cwd: job.dir,
+    shell: false,
+    env: { ...process.env }
+  });
+  job.child = child;
+  let stderr = '';
+  let lineBuffer = '';
+  const parseLine = line => {
+    if (line.startsWith('TITLE:')) job.title = line.slice(6).trim().slice(0, 180) || job.title;
+    if (line.startsWith('MESSAGE:')) job.message = line.slice(8).trim().slice(0, 180);
+    if (line.startsWith('PROGRESS:')) {
+      const match = line.match(/PROGRESS:\\s*(\\d+(?:\\.\\d+)?)/);
+      if (match) job.progress = Math.max(job.progress, Math.min(99, Math.round(Number(match[1]))));
+    }
+  };
+  child.stdout.on('data', chunk => {
+    lineBuffer += chunk.toString();
+    const lines = lineBuffer.split(/[\\r\\n]+/);
+    lineBuffer = lines.pop() || '';
+    lines.forEach(parseLine);
+  });
+  child.stderr.on('data', chunk => {
+    stderr = (stderr + chunk.toString()).slice(-6000);
+  });
+  child.on('error', error => {
+    job.status = 'failed';
+    job.error = 'Could not start the Tyrrrz YouTube downloader: ' + error.message;
+    job.finishedAt = Date.now();
+    job.child = null;
+    runNext();
+  });
+  child.on('close', async code => {
+    job.child = null;
+    if (job.status === 'failed') return;
+    if (code !== 0) {
+      job.status = 'failed';
+      job.error = (stderr.trim().split('\\n').slice(-3).join(' ').slice(0, 420)) || ('Tyrrrz YouTube downloader exited with code ' + code);
+      job.finishedAt = Date.now();
+      return runNext();
+    }
+    const stat = await fsp.stat(output).catch(() => null);
+    if (!stat || !stat.isFile() || stat.size < 1 || stat.size > MAX_BYTES) {
+      job.status = 'failed';
+      job.error = 'The YouTube downloader did not create a valid file within the 1 GB limit.';
+      job.finishedAt = Date.now();
+      return runNext();
+    }
+    job.filePath = output;
+    job.filename = path.basename(output);
+    job.progress = 100;
+    job.status = 'completed';
+    job.message = 'Ready to download';
+    job.finishedAt = Date.now();
+    runNext();
+  });
+}
+
+function startJob(job) {
+  if (isYouTubeUrl(job.url) && !job.audioOnly) {
+    return startTyrrrzYoutubeJob(job);
+  }
+  return startYtDlpJob(job);
+}
+app.get('/api/health',(_req,res) => res.json({ok:true,service:'ViceClips',version:'1.1.0',ffmpeg:fs.existsSync(process.env.FFMPEG_PATH || '/usr/bin/ffmpeg'),ytdlp:fs.existsSync(process.env.YTDLP_PATH || '/opt/viceclips-venv/bin/yt-dlp'),deno:fs.existsSync(process.env.DENO_PATH || '/opt/viceclips-tools/deno'),youtubeDownloader:fs.existsSync(process.env.YOUTUBE_DOWNLOADER_DLL || '/opt/viceclips-youtube/DownloaderBridge.dll'),dotnet:fs.existsSync(process.env.DOTNET_PATH || '/usr/share/dotnet/dotnet'),privateApiConfigured:(process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN || '').length >= 32}));
+app.get('/api/config',(_req,res) => res.json({service:'ViceClips',version:'1.1.0',privateApiConfigured:(process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN || '').length >= 32,ytdlpConfigured:fs.existsSync(process.env.YTDLP_PATH || '/opt/viceclips-venv/bin/yt-dlp'),youtubeDownloaderConfigured:fs.existsSync(process.env.YOUTUBE_DOWNLOADER_DLL || '/opt/viceclips-youtube/DownloaderBridge.dll')}));
 
 app.post('/api/download',privateApi,async(req,res) => {
   try {
