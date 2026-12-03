@@ -10,13 +10,12 @@ The ClipDrop Chromebook project has been repurposed as ViceClips. This repositor
 - Video quality and audio/video output choices.
 - A manual vertical clip maker for video sources downloaded through the app.
 - A private backend token for downloader and clip-rendering API routes.
-- A Docker deployment for Node.js, .NET 11, the Tyrrrz YouTube bridge, yt-dlp, Deno, FFmpeg and FFprobe.
-- YouTube video downloads through the reusable `YoutubeDownloader.Core` from [Tyrrrz/YoutubeDownloader](https://github.com/Tyrrrz/YoutubeDownloader) (MIT).
-- TikTok, Twitch, Kick and other supported sources through the official yt-dlp Python package (Unlicense); no downloader API key is required.
+- A Docker deployment for Node.js, yt-dlp, yt-dlp-ejs, Deno, FFmpeg and FFprobe.
+- YouTube, TikTok, Twitch, Kick and other supported public sources through one yt-dlp extraction pipeline; no downloader API key is required.
 
 ## Architecture
 
-The Chromebook runs the website. The Render Docker service performs media downloads and FFmpeg rendering. YouTube video jobs use the vendored Tyrrrz Core bridge; TikTok and the other supported platforms use yt-dlp. No Chromebook terminal, Linux mode, Node.js, .NET, yt-dlp or FFmpeg installation is required on the Chromebook.
+The Chromebook runs the website. The Render Docker service performs all media extraction with yt-dlp and uses FFmpeg for stream merging and vertical rendering. Deno and yt-dlp-ejs are installed alongside yt-dlp to support YouTube's JavaScript challenge workflow. No Chromebook terminal, Linux mode, Node.js, .NET, yt-dlp or FFmpeg installation is required on the Chromebook.
 
 ## Deploy
 
@@ -42,14 +41,13 @@ The Render Blueprint currently uses the Free plan for an initial deployment test
 ## Limitations
 
 - This private starter includes manual trim and vertical rendering, not automated AI highlight detection, transcript-based clip ranking, auto-captioning, or full multi-track editing.
-- YouTube videos are handled by the MIT-licensed Tyrrrz `YoutubeDownloader.Core` code; TikTok, Vimeo, Dailymotion, SoundCloud, Twitch and Kick use yt-dlp when their public extractors can access the URL without login, cookies, DRM, paywalls or access-control bypasses. Extractors and platform availability can change.
-- See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the copied Tyrrrz MIT license, package versions and yt-dlp notices. The upstream Tyrrrz repository is a desktop app; ViceClips reuses its Core downloader library, not its Avalonia desktop UI.
-- The small pytube repository linked earlier was not copied because it has no license file and only implements YouTube downloads.
+- All supported sources use yt-dlp's public extractors. A source may still fail because of platform changes, login requirements, cookies, DRM, paywalls, geographic restrictions or server-side IP restrictions. Extractors and platform availability can change.
+- See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for yt-dlp, yt-dlp-ejs and dependency notices. The old Tyrrrz bridge source is retained in the repository as a legacy archive only; it is not built into or used by the production container.
 - Open-source licensing applies to the downloader software, not to videos. It does not grant permission to download, copy, edit or republish copyrighted content; use only media you own or are licensed to use.
 - A rights checkbox records your confirmation; it does not prove or create permission.
 - Jobs and files are held in temporary server storage and are cleared after the retention window or a restart.
 - The backend token protects API endpoints; it is not a complete user-account system. Keep the repository private and do not share the service URL or token.
-- A live Render deployment and real YouTube extraction must be tested after deployment. Automated tests do not guarantee all source URLs will work.
+- Automated tests verify the downloader runtime, installed YouTube JavaScript support, extractor availability and app pipeline. They do not guarantee that a real URL will download: external platforms can still block the server or change their extraction requirements.
 
 ## Local checks
 

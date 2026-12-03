@@ -44,9 +44,7 @@ jobs:
           done
           test "$ready" = "1"
           grep -q '"service":"ViceClips"' /tmp/viceclips-health.json
-          if grep -q '"version":"1.2.0"' /tmp/viceclips-health.json; then
-            grep -q '"downloader":"yt-dlp"' /tmp/viceclips-health.json
-          fi
+          grep -q '"downloader":"yt-dlp"' /tmp/viceclips-health.json
           grep -q '"ffmpeg":true' /tmp/viceclips-health.json
           grep -q '"ytdlp":true' /tmp/viceclips-health.json
           grep -q '"deno":true' /tmp/viceclips-health.json
