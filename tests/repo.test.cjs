@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const os = require('node:os');
 const vm = require('node:vm');
 const { once } = require('node:events');
 
@@ -146,4 +147,57 @@ test('Clip Studio renders the glass three-panel editing workspace', async () => 
   const script = html.match(/<script>([\s\S]*?)<\/script>/);
   assert.ok(script, 'main application script exists');
   assert.doesNotThrow(() => new vm.Script(script[1]), 'studio interaction script parses');
+});
+
+
+test('source and rendered-clip previews stream inline with HTTP byte ranges', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'viceclips-preview-test-'));
+  const sourcePath = path.join(dir, 'source.mp4');
+  const clipPath = path.join(dir, 'clip.mp4');
+  fs.writeFileSync(sourcePath, Buffer.from('0123456789'));
+  fs.writeFileSync(clipPath, Buffer.from('abcdefghij'));
+  const sourceId = 'test-source-preview';
+  const clipId = 'test-clip-preview';
+  app.locals.jobs.set(sourceId, {id:sourceId,status:'completed',filePath:sourcePath,filename:'source.mp4',createdAt:Date.now(),dir});
+  app.locals.clips.set(clipId, {id:clipId,status:'completed',filePath:clipPath,filename:'clip.mp4',createdAt:Date.now(),dir});
+  let sourcePreviewTicket, clipPreviewTicket, downloadTicket;
+  try {
+    const sourceTicketResponse = await call('/api/preview-ticket/'+sourceId, {method:'POST',headers:auth()});
+    assert.equal(sourceTicketResponse.status, 200);
+    const sourceTicket = await sourceTicketResponse.json();
+    sourcePreviewTicket = new URL(sourceTicket.url, base).searchParams.get('ticket');
+    const sourcePreview = await call(sourceTicket.url, {headers:{Range:'bytes=2-5'}});
+    assert.equal(sourcePreview.status, 206);
+    assert.match(sourcePreview.headers.get('content-disposition'), /^inline;/i);
+    assert.equal(sourcePreview.headers.get('content-range'), 'bytes 2-5/10');
+    assert.deepEqual(Buffer.from(await sourcePreview.arrayBuffer()), Buffer.from('2345'));
+
+    const clipTicketResponse = await call('/api/clip/'+clipId+'/preview-ticket', {method:'POST',headers:auth()});
+    assert.equal(clipTicketResponse.status, 200);
+    const clipTicket = await clipTicketResponse.json();
+    clipPreviewTicket = new URL(clipTicket.url, base).searchParams.get('ticket');
+    const clipPreview = await call(clipTicket.url, {headers:{Range:'bytes=0-3'}});
+    assert.equal(clipPreview.status, 206);
+    assert.match(clipPreview.headers.get('content-disposition'), /^inline;/i);
+    assert.equal(clipPreview.headers.get('content-range'), 'bytes 0-3/10');
+    assert.deepEqual(Buffer.from(await clipPreview.arrayBuffer()), Buffer.from('abcd'));
+
+    const downloadTicketResponse = await call('/api/file-ticket/'+sourceId, {method:'POST',headers:auth()});
+    const downloadData = await downloadTicketResponse.json();
+    downloadTicket = new URL(downloadData.url, base).searchParams.get('ticket');
+    const download = await call(downloadData.url);
+    assert.equal(download.status, 200);
+    assert.match(download.headers.get('content-disposition'), /^attachment;/i);
+
+    app.locals.downloadTickets.delete(sourcePreviewTicket);
+    const expiredPreview = await call(sourceTicket.url);
+    assert.equal(expiredPreview.status, 401);
+  } finally {
+    if (sourcePreviewTicket) app.locals.downloadTickets.delete(sourcePreviewTicket);
+    if (clipPreviewTicket) app.locals.downloadTickets.delete(clipPreviewTicket);
+    if (downloadTicket) app.locals.downloadTickets.delete(downloadTicket);
+    app.locals.jobs.delete(sourceId);
+    app.locals.clips.delete(clipId);
+    fs.rmSync(dir, {recursive:true,force:true});
+  }
 });
