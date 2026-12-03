@@ -370,9 +370,100 @@ app.get('/api/clip/:id/file',(req,res) => {
   if (!c || c.status !== 'completed' || !c.filePath) return res.status(404).send('Clip is not ready or has expired.');
   res.download(c.filePath,c.filename);
 });
+
+/*
+ * Optional authenticated end-to-end test.
+ * Set VICECLIPS_E2E_TEST_URL to a rights-cleared YouTube URL for one deployment.
+ * The test calls the same private API, queue, downloader, file-ticket and streaming
+ * routes used by the browser. It logs only the outcome and byte count, never tokens.
+ */
+async function runStartupE2ETest() {
+  const testUrl = String(process.env.VICECLIPS_E2E_TEST_URL || '').trim();
+  if (!testUrl) return;
+  const accessToken = process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN || '';
+  const base = `http://127.0.0.1:${PORT}`;
+  const requestHeaders = {
+    'Content-Type': 'application/json',
+    'X-ViceClips-Private-Token': accessToken
+  };
+  let jobId = null;
+  let ticket = null;
+  let jobDir = null;
+  let completedJob = null;
+  try {
+    if (accessToken.length < 32) throw new Error('Private backend token is not configured.');
+    console.log('[E2E] Starting authenticated YouTube video download test.');
+    const startResponse = await fetch(base + '/api/download', {
+      method: 'POST',
+      headers: requestHeaders,
+      body: JSON.stringify({
+        url: testUrl,
+        mode: 'video',
+        quality: '360',
+        format: 'mp4',
+        rightsConfirmed: true
+      })
+    });
+    const startData = await startResponse.json().catch(() => ({}));
+    if (!startResponse.ok || !startData.id) {
+      throw new Error('Download request rejected (' + startResponse.status + '): ' + (startData.error || 'No job ID returned.'));
+    }
+    jobId = startData.id;
+    const deadline = Date.now() + 15 * 60 * 1000;
+    while (Date.now() < deadline) {
+      const statusResponse = await fetch(base + '/api/status/' + encodeURIComponent(jobId), {
+        method: 'GET',
+        headers: requestHeaders
+      });
+      const state = await statusResponse.json().catch(() => ({}));
+      if (!statusResponse.ok) throw new Error('Status request failed (' + statusResponse.status + ').');
+      if (state.status === 'failed') throw new Error('Downloader failed: ' + (state.error || 'Unknown downloader error.'));
+      if (state.status === 'completed') {
+        completedJob = jobs.get(jobId);
+        break;
+      }
+      await new Promise(resolve => setTimeout(resolve, 1800));
+    }
+    if (!completedJob || completedJob.status !== 'completed') {
+      throw new Error('Download did not finish within the 15-minute test window.');
+    }
+    const ticketResponse = await fetch(base + '/api/file-ticket/' + encodeURIComponent(jobId), {
+      method: 'POST',
+      headers: requestHeaders
+    });
+    const ticketData = await ticketResponse.json().catch(() => ({}));
+    if (!ticketResponse.ok || !ticketData.url) {
+      throw new Error('File ticket request failed (' + ticketResponse.status + ').');
+    }
+    const ticketUrl = new URL(ticketData.url, base);
+    ticket = ticketUrl.searchParams.get('ticket');
+    const fileResponse = await fetch(ticketUrl);
+    if (!fileResponse.ok || !fileResponse.body) {
+      throw new Error('File stream failed (' + fileResponse.status + ').');
+    }
+    let byteCount = 0;
+    for await (const chunk of fileResponse.body) byteCount += chunk.length;
+    if (!byteCount) throw new Error('The download endpoint returned an empty file.');
+    console.log('[E2E] PASS: authenticated request, queue, Tyrrrz YouTube download, file ticket and file stream. ' +
+      'filename=' + completedJob.filename + ' bytes=' + byteCount);
+  } catch (error) {
+    console.error('[E2E] FAIL: ' + (error && error.message ? error.message : 'Unknown test failure.'));
+  } finally {
+    if (ticket) downloadTickets.delete(ticket);
+    if (jobId) {
+      const job = jobs.get(jobId);
+      if (job && job.child && job.status === 'downloading') job.child.kill('SIGTERM');
+      queue.splice(0, queue.length, ...queue.filter(id => id !== jobId));
+      jobDir = job && job.dir;
+      jobs.delete(jobId);
+    }
+    if (jobDir) await fsp.rm(jobDir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
 app.use(express.static(path.join(__dirname,'public'),{extensions:['html']}));
 app.get('*',(_req,res) => res.sendFile(path.join(__dirname,'public','index.html')));
 if (require.main === module) {
-  app.listen(PORT,'0.0.0.0',() => console.log('ViceClips listening on port ' + PORT));
+  app.listen(PORT,'0.0.0.0',() => { console.log('ViceClips listening on port ' + PORT); if (process.env.VICECLIPS_E2E_TEST_URL) setTimeout(() => runStartupE2ETest().catch(error => console.error('[E2E] FAIL:', error.message)), 2500); });
 }
 module.exports = app;
