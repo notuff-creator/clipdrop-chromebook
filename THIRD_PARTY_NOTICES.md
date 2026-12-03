@@ -26,7 +26,7 @@
 - License: Unlicense, with `meriyah` (ISC) and `astring` (MIT) components in the prebuilt wheel.
 - PyPI artifact: https://pypi.org/project/yt-dlp-ejs/0.8.0/
 
-The Docker build pins both wheel versions and verifies their SHA-256 hashes before installation. The exact package versions and hashes are recorded in `Dockerfile`.
+The Docker build pins the yt-dlp and yt-dlp-ejs wheels and verifies their SHA-256 hashes before installation. The yt-dlp runtime also includes curl-cffi 0.17.0 (MIT) with cffi 2.1.1 (MIT-0), pycparser 3.12 (BSD-3-Clause) and certifi 2026.10.19 (MPL-2.0), all installed from pinned wheels with SHA-256 verification. This provides browser TLS impersonation targets used by some yt-dlp extractors; it does not bypass account login, platform access controls, or server-side IP restrictions.
 
 ## Important media rights notice
 
