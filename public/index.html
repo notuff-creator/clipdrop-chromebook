@@ -517,7 +517,7 @@ body{
       <section class="glass-panel preview-panel">
         <div class="panel-heading"><div><span class="panel-index">02 · PREVIEW</span><h2>Video preview</h2></div><span class="aspect-pill">9:16</span></div>
         <div class="preview-source-row"><div class="preview-source-symbol">▶</div><div class="preview-source-copy"><strong id="studioSourceTitle">No source selected</strong><span id="studioSourceMeta">Choose a completed video from Clip source.</span></div><span class="duration-pill" id="sourceDuration">--:--</span></div>
-        <div class="video-stage"><div class="video-stage-glow"></div><video class="video-preview" id="clipPreview" controls playsinline preload="metadata"></video><div class="video-empty" id="videoEmpty"><span>▶</span><b>Your preview appears here</b><small>Complete a video download, then select it in Clip details.</small></div></div>
+        <div class="video-stage" id="videoStage"><div class="video-stage-glow"></div><video class="video-preview" id="clipPreview" controls playsinline preload="metadata"></video><div class="video-empty" id="videoEmpty"><span>▶</span><b>Your preview appears here</b><small>Complete a video download, then select it in Clip details.</small></div></div>
         <div class="preview-controls"><button class="play-toggle" id="togglePlayback" type="button" aria-label="Play preview">▶</button><span class="play-time"><strong id="timelineCurrent">00:00</strong><i>/</i><span id="timelineTotal">--:--</span></span><span class="preview-hint">SOURCE PREVIEW</span></div>
       </section>
 
@@ -702,12 +702,14 @@ async function loadSourcePreview(sourceId){
  $('studioSourceMeta').textContent='Loading preview…';
  $('detailsSourceTitle').textContent=source.title||'Downloaded video';
  $('detailsSourceMeta').textContent='Original source file · Local server storage';
- $('videoEmpty').style.display='none';
+ const video=$('clipPreview');
+ video.pause();video.removeAttribute('src');video.load();
+ $('videoStage').classList.remove('has-video');$('videoEmpty').style.display='flex';
  try{
   const ticket=await api('/api/file-ticket/'+encodeURIComponent(sourceId));
-  const video=$('clipPreview');
   video.src=ticket.url;
   video.load();
+  $('videoEmpty').style.display='';
   $('videoStage').classList.add('has-video');
   $('studioSourceMeta').textContent='Source ready · Manual trim';
  }catch(error){
