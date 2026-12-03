@@ -140,6 +140,10 @@ test('Clip Studio renders the glass three-panel editing workspace', async () => 
   assert.match(html, /id="mediaUrl"/);
   assert.match(html, /id="queueList"/);
   assert.match(html, /id="clipDownload"/);
+  assert.match(html, /function loadSourcePreview\(sourceId\)/);
+  assert.match(html, /addEventListener\('play'/);
+  assert.match(html, /addEventListener\('pause'/);
+  assert.match(html, /if\(\$\('clipSource'\)\.value\)loadSourcePreview\(\$\('clipSource'\)\.value\)/);
   assert.match(html, /id="view-studio" class="view active"|class="view active" id="view-studio"/);
   assert.doesNotMatch(html, /id="view-import"/);
   const ids = [...html.matchAll(/\bid=["']([^"']+)["']/g)].map(match => match[1]);
