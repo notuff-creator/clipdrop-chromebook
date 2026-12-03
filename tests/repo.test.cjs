@@ -43,12 +43,15 @@ test('ViceClips web app and PWA shell are served', async () => {
   assert.match(await manifest.text(), /ViceClips/);
 });
 
-test('health endpoint confirms service identity', async () => {
+test('health endpoint confirms yt-dlp is the configured media engine', async () => {
   const response = await call('/api/health');
   const data = await response.json();
   assert.equal(response.status, 200);
   assert.equal(data.ok, true);
   assert.equal(data.service, 'ViceClips');
+  assert.equal(data.downloader, 'yt-dlp');
+  assert.equal(Object.hasOwn(data, 'youtubeDownloader'), false);
+  assert.equal(Object.hasOwn(data, 'dotnet'), false);
 });
 
 test('download endpoints reject requests without the private token', async () => {
@@ -108,15 +111,21 @@ test('supported source allowlist includes YouTube and TikTok', () => {
   assert.ok(source.includes("'tiktok.com'"));
 });
 
-test('YouTube uses the Tyrrrz bridge while TikTok remains on yt-dlp', () => {
+test('all supported sources route through yt-dlp with YouTube EJS support', () => {
   const source = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
-  assert.ok(source.includes('function startTyrrrzYoutubeJob(job)'));
   assert.ok(source.includes('function startYtDlpJob(job)'));
-  assert.ok(source.includes('if (isYouTubeUrl(job.url) && !job.audioOnly)'));
+  assert.match(source, /function startJob\(job\)\s*\{\s*return startYtDlpJob\(job\);\s*\}/);
+  assert.ok(source.includes("'youtube.com'"));
   assert.ok(source.includes("'tiktok.com'"));
+  assert.ok(source.includes("'twitch.tv'"));
+  assert.ok(source.includes("'kick.com'"));
+  assert.ok(source.includes("'--js-runtimes'"));
+  assert.ok(source.includes('process.env.DENO_PATH'));
+  assert.doesNotMatch(source, /startTyrrrzYoutubeJob|YOUTUBE_DOWNLOADER_DLL|DOTNET_PATH/);
   const health = source.slice(source.indexOf("app.get('/api/health'"), source.indexOf("app.get('/api/config'"));
-  assert.ok(health.includes('youtubeDownloader:'));
+  assert.ok(health.includes("downloader:'yt-dlp'"));
   assert.ok(health.includes('ytdlp:'));
+  assert.ok(health.includes('deno:'));
 });
 test('server module can be imported for integration tests without binding the production port', () => {
   assert.equal(typeof app, 'function');

@@ -1,15 +1,11 @@
 # Third-party notices
 
-## Tyrrrz YoutubeDownloader Core
+## Legacy Tyrrrz YoutubeDownloader Core archive
 
 - Project: https://github.com/Tyrrrz/YoutubeDownloader
-- Component reused: `YoutubeDownloader.Core` source only; the Avalonia desktop UI is not included.
-- Upstream license: MIT License, copyright (c) 2018-2026 Oleksii Holub.
-- The upstream MIT license is included at [vendor/Tyrrrz/LICENSE.txt](vendor/Tyrrrz/LICENSE.txt).
-- Upstream source is vendored under `vendor/Tyrrrz/YoutubeDownloader.Core/`.
-- The original project's published desktop application is YouTube-only. ViceClips calls this Core for YouTube video jobs; other supported platforms continue through yt-dlp.
-- NuGet dependencies used by the server bridge: `YoutubeExplode` 6.6.3, `YoutubeExplode.Converter` 6.6.3, `Gress` 2.2.0 and `PowerKit` 2.5.0. Versions are centrally pinned in `Directory.Packages.props`.
-- The upstream Core's optional `Tagging/` metadata files are excluded from the server build because ViceClips only uses resolving and downloading. This avoids pulling the unused `TagLibSharp` LGPL component into the deployed bridge.
+- Legacy source remains in `vendor/Tyrrrz/YoutubeDownloader.Core/` with its MIT license at [vendor/Tyrrrz/LICENSE.txt](vendor/Tyrrrz/LICENSE.txt).
+- This source archive is **not built into the production container and is not called by the ViceClips server**. All supported media URLs now use yt-dlp.
+- The archived bridge references `YoutubeExplode` 6.6.3, `YoutubeExplode.Converter` 6.6.3, `Gress` 2.2.0 and `PowerKit` 2.5.0; these dependencies are not installed in the production image.
 
 ## yt-dlp
 

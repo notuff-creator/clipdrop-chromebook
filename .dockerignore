@@ -1,9 +1,8 @@
-node_modules
 .git
 .github
-.env
-.env.*
-*.zip
-*.log
-.DS_Store
-Thumbs.db
+node_modules
+tests
+vendor/
+DownloaderBridge/
+Directory.Build.props
+Directory.Packages.props
