@@ -239,8 +239,17 @@ function startTyrrrzYoutubeJob(job) {
     job.child = null;
     if (job.status === 'failed') return;
     if (code !== 0) {
+      const failure = (stderr.trim().split('\\n').slice(-3).join(' ').slice(0, 420)) || ('Tyrrrz YouTube downloader exited with code ' + code);
+      if (!job.ytDlpFallbackUsed && /RequestLimitExceededException|request rate limit|rate limit|HTTP 429/i.test(stderr)) {
+        job.ytDlpFallbackUsed = true;
+        job.progress = 0;
+        job.message = 'YouTube rate-limited Tyrrrz; retrying with yt-dlp';
+        console.warn('[downloader] Tyrrrz hit a YouTube rate limit; falling back to yt-dlp for job ' + job.id);
+        await fsp.rm(output, { force: true }).catch(() => {});
+        return startYtDlpJob(job);
+      }
       job.status = 'failed';
-      job.error = (stderr.trim().split('\\n').slice(-3).join(' ').slice(0, 420)) || ('Tyrrrz YouTube downloader exited with code ' + code);
+      job.error = failure;
       job.finishedAt = Date.now();
       return runNext();
     }
