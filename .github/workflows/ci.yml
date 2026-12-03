@@ -49,7 +49,8 @@ jobs:
           grep -q '"deno":true' /tmp/viceclips-health.json
           grep -q '"youtubeDownloader":true' /tmp/viceclips-health.json
           grep -q '"dotnet":true' /tmp/viceclips-health.json
-          curl --silent --fail http://127.0.0.1:10000/ | grep -q 'ViceClips'
+          curl --silent --fail http://127.0.0.1:10000/ --output /tmp/viceclips-home.html
+          grep -q 'ViceClips' /tmp/viceclips-home.html
           docker exec viceclips-smoke /opt/viceclips-venv/bin/yt-dlp --version | grep -Fx '2026.11.23'
           docker exec viceclips-smoke /opt/viceclips-venv/bin/yt-dlp --list-extractors | grep -qi 'youtube'
           docker exec viceclips-smoke /opt/viceclips-venv/bin/yt-dlp --list-extractors | grep -qi 'tiktok'
