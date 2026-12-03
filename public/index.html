@@ -706,7 +706,7 @@ async function loadSourcePreview(sourceId){
  video.pause();video.removeAttribute('src');video.load();
  $('videoStage').classList.remove('has-video');$('videoEmpty').style.display='flex';
  try{
-  const ticket=await api('/api/file-ticket/'+encodeURIComponent(sourceId));
+  const ticket=await api('/api/preview-ticket/'+encodeURIComponent(sourceId));
   video.src=ticket.url;
   video.load();
   $('videoEmpty').style.display='';
@@ -734,7 +734,7 @@ $('renderClip').addEventListener('click',async()=>{
    $('clipPercent').textContent=Math.round(state.progress||0)+'%';$('clipBar').style.width=(state.progress||0)+'%';$('clipMessage').textContent=state.message||'Rendering vertical MP4…';
    if(state.status==='completed'){
     done=true;
-    const previewTicket=await api('/api/clip/'+encodeURIComponent(job.id)+'/file-ticket');
+    const previewTicket=await api('/api/clip/'+encodeURIComponent(job.id)+'/preview-ticket');
     const downloadTicket=await api('/api/clip/'+encodeURIComponent(job.id)+'/file-ticket');
     $('clipPreview').src=previewTicket.url;
     $('clipDownload').href=downloadTicket.url;
