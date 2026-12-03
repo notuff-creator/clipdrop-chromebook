@@ -1,6 +1,12 @@
+node_modules
 .git
 .github
-node_modules
+.env
+.env.*
+*.zip
+*.log
+.DS_Store
+Thumbs.db
 tests
 vendor/
 DownloaderBridge/
