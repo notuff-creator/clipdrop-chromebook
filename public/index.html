@@ -605,7 +605,7 @@ document.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=
 async function api(path,body,method){const response=await fetch(path,{method:method||'POST',headers:headers(),body:body===undefined?undefined:JSON.stringify(body)});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||('Request failed ('+response.status+')'));return data;}
 function setServer(ok,label){$('serverDot').style.background=ok?'#7dd3a6':'#9b7280';$('serverState').textContent=label;$('topServer').textContent=ok?'Backend connected':'Backend disconnected';$('connectionBadge').textContent=ok?'Connected':'Not connected';}
 async function health(){try{const d=await fetch('/api/health').then(r=>r.json());setServer(!!d.privateApiConfigured,d.privateApiConfigured?'Server ready — token required':'Server deployed — add token');}catch(_){setServer(false,'Backend not reachable');}}
-$('saveToken').addEventListener('click',async()=>{const t=$('serverToken').value.trim();if(t.length<32)return notify('That token looks too short.');sessionStorage.setItem('viceclips-token',t);try{await api('/api/config',undefined,'GET');notify('Private server connected.');health();}catch(e){sessionStorage.removeItem('viceclips-token');notify(e.message);}});
+$('saveToken').addEventListener('click',async()=>{const t=$('serverToken').value.trim();if(t.length<32)return notify('That token looks too short.');sessionStorage.setItem('viceclips-token',t);try{await api('/api/config',undefined,'GET');notify('Private server connected.');health();if($('clipSource').value)loadSourcePreview($('clipSource').value);}catch(e){sessionStorage.removeItem('viceclips-token');notify(e.message);}});
 $('forgetToken').addEventListener('click',()=>{sessionStorage.removeItem('viceclips-token');$('serverToken').value='';setServer(false,'Disconnected');notify('Server token removed from this tab.');});
 function addQueue(){const url=$('mediaUrl').value.trim();if(!url)return notify('Paste a source URL first.');if(!$('rights').checked)return notify('Confirm your rights before adding a download.');if(queue.length>=30)return notify('Queue is full (30 items).');queue.push({id:crypto.randomUUID(),url,mode:$('mode').value,quality:$('quality').value,format:$('mode').value==='audio'?$('audioFormat').value:$('videoFormat').value,rightsConfirmed:true,status:'queued',progress:0,added:Date.now()});$('mediaUrl').value='';save();notify('Added to the download queue.');}
 $('addQueue').addEventListener('click',addQueue);$('startQueue').addEventListener('click',processQueue);
@@ -705,6 +705,8 @@ async function loadSourcePreview(sourceId){
  const video=$('clipPreview');
  video.pause();video.removeAttribute('src');video.load();
  $('videoStage').classList.remove('has-video');$('videoEmpty').style.display='flex';
+ $('videoEmpty').querySelector('b').textContent='Loading video preview';
+ $('videoEmpty').querySelector('small').textContent='Opening the selected source…';
  try{
   const ticket=await api('/api/preview-ticket/'+encodeURIComponent(sourceId));
   video.src=ticket.url;
@@ -809,6 +811,8 @@ $('clipPreview').addEventListener('loadedmetadata',()=>{
  }
  updateTimeline();
 });
+$('clipPreview').addEventListener('play',()=>{$('togglePlayback').textContent='Ⅱ';$('togglePlayback').setAttribute('aria-label','Pause preview');});
+$('clipPreview').addEventListener('pause',()=>{$('togglePlayback').textContent='▶';$('togglePlayback').setAttribute('aria-label','Play preview');});
 $('clipPreview').addEventListener('timeupdate',updateTimeline);
 $('clipPreview').addEventListener('durationchange',updateTimeline);
 $('clipPreview').addEventListener('error',()=>{
