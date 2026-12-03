@@ -121,3 +121,29 @@ test('server module can be imported for integration tests without binding the pr
   assert.equal(typeof app, 'function');
   assert.equal(typeof app.listen, 'function');
 });
+
+
+test('Clip Studio renders the glass three-panel editing workspace', async () => {
+  const response = await call('/');
+  const html = await response.text();
+  assert.equal(response.status, 200);
+  assert.match(html, /class="studio-workspace"/);
+  assert.match(html, /class="glass-panel source-panel"/);
+  assert.match(html, /class="glass-panel preview-panel"/);
+  assert.match(html, /class="glass-panel details-panel"/);
+  assert.match(html, /ViceClips Mini Editor/);
+  assert.match(html, /id="videoScrubber"/);
+  assert.match(html, /id="clipStart"/);
+  assert.match(html, /id="clipEnd"/);
+  assert.match(html, /id="clipPreview"/);
+  assert.match(html, /id="mediaUrl"/);
+  assert.match(html, /id="queueList"/);
+  assert.match(html, /id="clipDownload"/);
+  assert.match(html, /id="view-studio" class="view active"|class="view active" id="view-studio"/);
+  assert.doesNotMatch(html, /id="view-import"/);
+  const ids = [...html.matchAll(/\bid=["']([^"']+)["']/g)].map(match => match[1]);
+  assert.equal(new Set(ids).size, ids.length, 'HTML element IDs must be unique');
+  const script = html.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(script, 'main application script exists');
+  assert.doesNotThrow(() => new vm.Script(script[1]), 'studio interaction script parses');
+});
