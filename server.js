@@ -71,6 +71,14 @@ async function validateMediaUrl(raw) {
   if (/\/live(?:\/|$)/i.test(u.pathname)) throw new Error('Active live streams are not supported.');
   return u.toString();
 }
+function sendInlineMedia(res,filePath) {
+  const filename = path.basename(filePath).replace(/["\\\\\r\n]/g,'_');
+  res.setHeader('Content-Disposition','inline; filename="'+filename+'"');
+  res.setHeader('Cache-Control','private, no-store');
+  res.sendFile(filePath,error => {
+    if (error && !res.headersSent) res.status(error.statusCode || 500).end();
+  });
+}
 function apiError(res, error, code) {
   res.status(code || 400).json({ error: error && error.message ? error.message : 'The request could not be completed.' });
 }
@@ -309,6 +317,23 @@ app.post('/api/file-ticket/:id',privateApi,(req,res) => {
   downloadTickets.set(ticket,{kind:'source',id:j.id,expiresAt:Date.now()+5*60*1000});
   res.json({url:'/api/file/'+encodeURIComponent(j.id)+'?ticket='+ticket});
 });
+app.post('/api/preview-ticket/:id',privateApi,(req,res) => {
+  const j = jobs.get(req.params.id);
+  if (!j || j.status !== 'completed' || !j.filePath) return res.status(404).json({error:'The source preview is not ready or has expired.'});
+  const ticket = crypto.randomBytes(32).toString('hex');
+  downloadTickets.set(ticket,{kind:'source-preview',id:j.id,expiresAt:Date.now()+5*60*1000});
+  res.json({url:'/api/preview/'+encodeURIComponent(j.id)+'?ticket='+ticket});
+});
+app.get('/api/preview/:id',(req,res) => {
+  const ticket = String(req.query.ticket || '');
+  const grant = downloadTickets.get(ticket);
+  if (!grant || grant.kind !== 'source-preview' || grant.id !== req.params.id || grant.expiresAt <= Date.now()) {
+    return res.status(401).send('Preview link is invalid or expired. Reopen the source in ViceClips.');
+  }
+  const j = jobs.get(req.params.id);
+  if (!j || j.status !== 'completed' || !j.filePath) return res.status(404).send('The preview source is not ready or has expired.');
+  sendInlineMedia(res,j.filePath);
+});
 app.get('/api/file/:id',(req,res) => {
   const ticket = String(req.query.ticket || '');
   const grant = downloadTickets.get(ticket);
@@ -369,6 +394,23 @@ app.post('/api/clip/:id/file-ticket',privateApi,(req,res) => {
   downloadTickets.set(ticket,{kind:'clip',id:c.id,expiresAt:Date.now()+5*60*1000});
   res.json({url:'/api/clip/'+encodeURIComponent(c.id)+'/file?ticket='+ticket});
 });
+app.post('/api/clip/:id/preview-ticket',privateApi,(req,res) => {
+  const c = clips.get(req.params.id);
+  if (!c || c.status !== 'completed' || !c.filePath) return res.status(404).json({error:'The rendered preview is not ready or has expired.'});
+  const ticket = crypto.randomBytes(32).toString('hex');
+  downloadTickets.set(ticket,{kind:'clip-preview',id:c.id,expiresAt:Date.now()+5*60*1000});
+  res.json({url:'/api/clip/'+encodeURIComponent(c.id)+'/preview?ticket='+ticket});
+});
+app.get('/api/clip/:id/preview',(req,res) => {
+  const ticket = String(req.query.ticket || '');
+  const grant = downloadTickets.get(ticket);
+  if (!grant || grant.kind !== 'clip-preview' || grant.id !== req.params.id || grant.expiresAt <= Date.now()) {
+    return res.status(401).send('Clip preview link is invalid or expired. Reopen the rendered clip in ViceClips.');
+  }
+  const c = clips.get(req.params.id);
+  if (!c || c.status !== 'completed' || !c.filePath) return res.status(404).send('The rendered preview is not ready or has expired.');
+  sendInlineMedia(res,c.filePath);
+});
 app.get('/api/clip/:id/file',(req,res) => {
   const ticket = String(req.query.ticket || '');
   const grant = downloadTickets.get(ticket);
@@ -385,4 +427,7 @@ app.get('*',(_req,res) => res.sendFile(path.join(__dirname,'public','index.html'
 if (require.main === module) {
   app.listen(PORT,'0.0.0.0',() => console.log('ViceClips listening on port ' + PORT));
 }
+app.locals.jobs = jobs;
+app.locals.clips = clips;
+app.locals.downloadTickets = downloadTickets;
 module.exports = app;
