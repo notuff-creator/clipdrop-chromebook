@@ -401,7 +401,7 @@ async function runStartupE2ETest() {
   let completedJob = null;
   try {
     if (accessToken.length < 32) throw new Error('Private backend token is not configured.');
-    console.log('[E2E] Starting authenticated YouTube video download test.');
+    const youtubeRoute = isYouTubeUrl(testUrl);\n    console.log('[E2E] Starting authenticated media download test; source=' + new URL(testUrl).hostname + ' route=' + (youtubeRoute ? 'Tyrrrz-with-yt-dlp-fallback' : 'yt-dlp') + '.');
     const startResponse = await fetch(base + '/api/download', {
       method: 'POST',
       headers: requestHeaders,
