@@ -4,6 +4,8 @@ const path = require('node:path');
 
 const QUALITY = Object.freeze({
   best: 'bestvideo*+bestaudio/best',
+  '2160': 'bestvideo[height<=2160]+bestaudio/best[height<=2160]',
+  '1440': 'bestvideo[height<=1440]+bestaudio/best[height<=1440]',
   '1080': 'bestvideo[height<=1080]+bestaudio/best[height<=1080]',
   '720': 'bestvideo[height<=720]+bestaudio/best[height<=720]',
   '480': 'bestvideo[height<=480]+bestaudio/best[height<=480]',
