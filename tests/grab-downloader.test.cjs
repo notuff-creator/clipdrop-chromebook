@@ -69,14 +69,14 @@ test('progress parser combines video and audio progress like Grab', () => {
   parser.parse('[download] Destination: video.f137.mp4');
   parser.parse('VICECLIPS_PROGRESS 850|1000|1000|1048576|2');
   assert.equal(job.stage, 'Downloading video');
-  assert.equal(job.progress, 72.25);
+  assert.ok(Math.abs(job.progress - 72.25) < 1e-9);
   assert.equal(job.speedBytesPerSecond, 1048576);
   assert.equal(job.etaSeconds, 2);
 
   parser.parse('[download] Destination: audio.f140.m4a');
   parser.parse('VICECLIPS_PROGRESS 50|100|100|262144|1');
   assert.equal(job.stage, 'Downloading audio');
-  assert.equal(job.progress, 92.5);
+  assert.ok(Math.abs(job.progress - 92.5) < 1e-9);
 
   parser.parse('[Merger] Merging formats into "final.mp4"');
   assert.equal(job.stage, 'Merging video and audio');
