@@ -24,7 +24,7 @@ Use this when YouTube or another source blocks the Render server's network:
 
 1. Open ViceClips on your Windows 10/11 64-bit PC and sign in.
 2. In Clip Studio, select **My Windows PC** under **Download engine**, then choose **Connect Windows PC**.
-3. Download the PowerShell helper shown in the pairing panel. The one-time code expires after five minutes.
+3. Download the PowerShell helper shown in the pairing panel. The downloaded script is automatically pointed at the same ViceClips website you opened. The one-time code expires after five minutes. Download a fresh helper after switching between Render and Railway; it will ask you to pair with that host again.
 4. Open PowerShell in the folder where the script was downloaded and run:
    `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\Start-ViceClips-Worker.ps1`
 5. Enter the one-time pairing code. The helper downloads the official yt-dlp and Deno Windows executables plus an FFmpeg essentials build, stores them under your user profile, and starts polling for jobs.
