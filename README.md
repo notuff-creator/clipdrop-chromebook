@@ -18,7 +18,7 @@ The ClipDrop Chromebook project has been repurposed as ViceClips. This repositor
 The website and queue run on Render. One owner-controlled Windows PC is the central download host: it polls the website over HTTPS, runs yt-dlp locally, and uploads finished media back to the shared job. Every visitor automatically uses this same host. Visitors on Chromebooks or other devices do not install, pair, or activate anything. The Windows helper makes outbound HTTPS requests only; it does not open a listening port or expose the PC to inbound connections.
 
 
-## Optional Windows download helper
+## Always-on shared Windows host
 
 Install this once on the single Windows PC that will act as the website's always-on shared download host:
 
