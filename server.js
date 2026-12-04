@@ -98,7 +98,7 @@ function readSession(req, secret) {
       expiresAt: payload.exp,
       remembered: payload.remembered === true,
       // Pre-role sessions are treated as customer sessions, not owner sessions.
-      role: payload.role === 'owner' ? 'owner' : 'customer'
+      role: payload.role === 'owner' ? 'owner' : payload.role === 'customer' ? 'customer' : 'legacy'
     };
   } catch {
     return null;
@@ -126,7 +126,7 @@ function privateApi(req, res, next) {
   if (expected.length < 32) return res.status(503).json({ error: 'Private backend is not configured. Set VICECLIPS_PRIVATE_ACCESS_TOKEN in the hosting environment.' });
   const supplied = req.get('X-ViceClips-Private-Token') || '';
   const session = readSession(req, expected);
-  if (!tokenEqual(expected, supplied) && !session) return res.status(401).json({ error: 'Enter the ViceClips workspace invite code to continue.' });
+  if (!tokenEqual(expected, supplied) && (!session || session.role === 'legacy')) return res.status(401).json({ error: 'Enter the ViceClips owner or customer access code to continue.' });
   next();
 }
 
@@ -427,7 +427,9 @@ app.get('/api/config',(_req,res) => res.json({service:'ViceClips',version:'1.2.0
 app.get('/api/session',(req,res) => {
   const expected = process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN || '';
   const inviteCode = process.env.VICECLIPS_GUEST_ACCESS_CODE || '';
-  const session = readSession(req, expected);
+  const parsedSession = readSession(req, expected);
+  const session = parsedSession && parsedSession.role !== 'legacy' ? parsedSession : null;
+  if (parsedSession && parsedSession.role === 'legacy') clearSessionCookie(res);
   const publicAppUrl = String(process.env.VICECLIPS_PUBLIC_APP_URL || '').trim();
   const redirectTicket = session && session.role === 'customer' && publicAppUrl
     ? makeCustomerRedirectTicket(inviteCode)
