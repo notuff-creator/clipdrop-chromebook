@@ -745,7 +745,32 @@ function setFileUploadProgress(percent,label,detail){
  if(label)$('fileUploadLabel').textContent=label;
  if(detail)$('fileUploadDetail').textContent=detail;
 }
-function importVideoFile(file){
+
+function uploadVideoChunk(sessionId,chunk,offset,total){
+ return new Promise((resolve,reject)=>{
+  const xhr=new XMLHttpRequest();
+  if(activeFileUpload)activeFileUpload.xhr=xhr;
+  xhr.open('PUT','/api/imports/'+encodeURIComponent(sessionId)+'/chunk',true);
+  xhr.withCredentials=true;
+  xhr.setRequestHeader('Content-Type','application/octet-stream');
+  xhr.setRequestHeader('X-ViceClips-Upload-Offset',String(offset));
+  xhr.upload.addEventListener('progress',event=>{
+   if(event.lengthComputable){
+    const percent=(offset+event.loaded)/total*100;
+    setFileUploadProgress(percent,'Uploading video file',(offset+event.loaded)/1048576 .toFixed(1)+' MB of '+(total/1048576).toFixed(1)+' MB');
+   }
+  });
+  xhr.addEventListener('load',()=>{
+   let data={};try{data=JSON.parse(xhr.responseText||'{}');}catch{}
+   if(xhr.status>=200&&xhr.status<300)resolve(data);
+   else reject(new Error(data.error||'A video upload chunk failed ('+xhr.status+').'));
+  });
+  xhr.addEventListener('error',()=>reject(new Error('The connection was interrupted while uploading a video chunk.')));
+  xhr.addEventListener('abort',()=>reject(new Error('Upload cancelled.')));
+  xhr.send(chunk);
+ });
+}
+async function importVideoFile(file){
  if(!file)return;
  if(!backendAuthenticated)return notify('Enter the workspace invite code before importing a video.');
  if(!$('rights').checked)return notify('Confirm that you own this video or have permission to edit it.');
@@ -754,30 +779,26 @@ function importVideoFile(file){
  if(file.size<12)return notify('That file is too small to be a valid video.');
  if(queue.length>=30)return notify('Queue is full (30 items).');
  if(activeFileUpload)return notify('A video upload is already running.');
- const xhr=new XMLHttpRequest();
- activeFileUpload=xhr;
+ activeFileUpload={xhr:null,sessionId:null,cancelled:false};
  $('videoFileInput').disabled=true;
  $('fileDropZone').style.pointerEvents='none';
- setFileUploadProgress(0,'Uploading '+file.name,'0 MB of '+(file.size/1048576).toFixed(1)+' MB');
- xhr.open('PUT','/api/import',true);
- xhr.withCredentials=true;
- xhr.setRequestHeader('Content-Type','application/octet-stream');
- xhr.setRequestHeader('X-ViceClips-Filename',encodeURIComponent(file.name));
- xhr.setRequestHeader('X-ViceClips-File-Type',file.type||'application/octet-stream');
- xhr.upload.addEventListener('progress',event=>{
-  if(event.lengthComputable){
-   const percent=event.total?event.loaded/event.total*100:0;
-   setFileUploadProgress(percent,'Uploading '+file.name,(event.loaded/1048576).toFixed(1)+' MB of '+(file.size/1048576).toFixed(1)+' MB');
+ $('cancelFileUpload').hidden=false;
+ setFileUploadProgress(0,'Preparing '+file.name,'Creating a secure upload session…');
+ try{
+  const session=await api('/api/imports',{filename:file.name,mime:file.type||'application/octet-stream',size:file.size});
+  activeFileUpload.sessionId=session.id;
+  if(activeFileUpload.cancelled)throw new Error('Upload cancelled.');
+  const chunkSize=Number(session.chunkBytes)||4*1024*1024;
+  for(let offset=0;offset<file.size;offset+=chunkSize){
+   if(activeFileUpload.cancelled)throw new Error('Upload cancelled.');
+   const chunk=file.slice(offset,Math.min(file.size,offset+chunkSize));
+   await uploadVideoChunk(session.id,chunk,offset,file.size);
+   const completed=Math.min(file.size,offset+chunk.size);
+   setFileUploadProgress(completed/file.size*100,'Uploading '+file.name,(completed/1048576).toFixed(1)+' MB of '+(file.size/1048576).toFixed(1)+' MB');
   }
- });
- xhr.addEventListener('load',()=>{
-  let result={};try{result=JSON.parse(xhr.responseText||'{}');}catch{}
-  if(xhr.status<200||xhr.status>=300){
-   setFileUploadProgress(0,'Import failed',result.error||'The video upload failed ('+xhr.status+').');
-   notify(result.error||'The video upload failed.');
-   activeFileUpload=null;$('videoFileInput').disabled=false;$('fileDropZone').style.pointerEvents='';
-   return;
-  }
+  if(activeFileUpload.cancelled)throw new Error('Upload cancelled.');
+  setFileUploadProgress(99,'Verifying video','Checking the video container and preparing Clip Studio…');
+  const result=await api('/api/imports/'+encodeURIComponent(session.id)+'/complete');
   const item={id:crypto.randomUUID(),jobId:result.id,url:'Uploaded from this device',engine:'upload',mode:'video',status:'completed',progress:100,filename:result.filename||file.name,message:'Imported from Chromebook',added:Date.now(),sourceType:'upload'};
   queue.unshift(item);
   addCompletedSource(item);
@@ -787,20 +808,17 @@ function importVideoFile(file){
   setFileUploadProgress(100,'Import complete',((result.bytes||file.size)/1048576).toFixed(1)+' MB · Ready in Clip Studio');
   $('cancelFileUpload').hidden=true;
   notify('Video imported. It is ready to edit in Clip Studio.');
+ }catch(error){
+  if(activeFileUpload&&activeFileUpload.sessionId)await api('/api/imports/'+encodeURIComponent(activeFileUpload.sessionId),undefined,'DELETE').catch(()=>{});
+  const cancelled=activeFileUpload&&activeFileUpload.cancelled;
+  setFileUploadProgress(0,cancelled?'Upload cancelled':'Import failed',cancelled?'Choose the file again whenever you are ready.':(error.message||'The video could not be imported.'));
+  if(!cancelled)notify(error.message||'The video could not be imported.');
+ }finally{
   activeFileUpload=null;
   $('videoFileInput').disabled=false;
   $('fileDropZone').style.pointerEvents='';
- });
- xhr.addEventListener('error',()=>{
-  setFileUploadProgress(0,'Upload interrupted','Check your connection and try again.');
-  notify('The upload was interrupted. Your original file is unchanged.');
-  activeFileUpload=null;$('videoFileInput').disabled=false;$('fileDropZone').style.pointerEvents='';
- });
- xhr.addEventListener('abort',()=>{
-  setFileUploadProgress(0,'Upload cancelled','Choose the file again whenever you are ready.');
-  activeFileUpload=null;$('videoFileInput').disabled=false;$('fileDropZone').style.pointerEvents='';
- });
- xhr.send(file);
+  $('cancelFileUpload').hidden=true;
+ }
 }
 $('videoFileInput').addEventListener('change',event=>{
  const file=event.target.files&&event.target.files[0];
@@ -814,7 +832,7 @@ $('fileDropZone').addEventListener('drop',event=>{
  const file=event.dataTransfer&&event.dataTransfer.files&&event.dataTransfer.files[0];
  importVideoFile(file);
 });
-$('cancelFileUpload').addEventListener('click',()=>{if(activeFileUpload)activeFileUpload.abort();});
+$('cancelFileUpload').addEventListener('click',()=>{if(activeFileUpload){activeFileUpload.cancelled=true;if(activeFileUpload.xhr)activeFileUpload.xhr.abort();}});
 
 function delay(ms){return new Promise(resolve=>setTimeout(resolve,ms));}
 
