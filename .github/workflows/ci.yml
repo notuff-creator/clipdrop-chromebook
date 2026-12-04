@@ -1,7 +1,7 @@
 name: ViceClips checks
 on:
   push:
-    branches: [main, viceclips-conversion]
+    branches: [main, viceclips-conversion, grab-downloader-integration]
   pull_request:
     branches: [main]
   workflow_dispatch:
