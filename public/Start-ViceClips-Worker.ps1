@@ -147,7 +147,7 @@ function Send-JobProgress {
 }
 
 function Get-DownloadArguments($Job, [string]$OutputTemplate, [string]$PathFile) {
-    $args = @(
+    $downloadArgs = @(
         '--no-playlist', '--force-ipv4', '--newline', '--progress', '--no-warnings',
         '--progress-template', 'download:VICECLIPS_PROGRESS %(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s',
         '--print-to-file', 'after_move:filepath', $PathFile,
@@ -159,16 +159,16 @@ function Get-DownloadArguments($Job, [string]$OutputTemplate, [string]$PathFile)
 
     $isYouTube = ([string]$Job.url -match '^https?://([^/]+\.)?(youtube\.com|youtu\.be)(/|$)')
     if ($isYouTube) {
-        $args += @('--verbose', '--extractor-args', 'youtube:player_client=default')
+        $downloadArgs += @('--verbose', '--extractor-args', 'youtube:player_client=default')
     }
 
     if ($Job.audioOnly) {
-        $args += @('-f', 'ba/b', '-x', '--audio-format', [string]$Job.format)
+        $downloadArgs += @('-f', 'ba/b', '-x', '--audio-format', [string]$Job.format)
         if ([string]$Job.audioQuality -in @('320','192','128') -and [string]$Job.format -in @('mp3','m4a','opus')) {
-            $args += @('--audio-quality', ([string]$Job.audioQuality + 'K'))
+            $downloadArgs += @('--audio-quality', ([string]$Job.audioQuality + 'K'))
         }
         if ($Job.options.embedThumbnail -and [string]$Job.format -in @('mp3','m4a','opus','flac')) {
-            $args += '--embed-thumbnail'
+            $downloadArgs += '--embed-thumbnail'
         }
     } else {
         $height = switch ([string]$Job.quality) {
@@ -185,21 +185,21 @@ function Get-DownloadArguments($Job, [string]$OutputTemplate, [string]$PathFile)
             'mkv' { 'res,vcodec,acodec' }
             default { 'res,vcodec:h264,acodec:aac,ext:mp4:m4a' }
         }
-        $args += @('-f', $format, '-S', $sort, '--merge-output-format', [string]$Job.format)
-        if ([string]$Job.format -ne 'webm') { $args += @('--remux-video', [string]$Job.format) }
-        if ($Job.options.embedThumbnail -and [string]$Job.format -in @('mp4','mkv')) { $args += '--embed-thumbnail' }
+        $downloadArgs += @('-f', $format, '-S', $sort, '--merge-output-format', [string]$Job.format)
+        if ([string]$Job.format -ne 'webm') { $downloadArgs += @('--remux-video', [string]$Job.format) }
+        if ($Job.options.embedThumbnail -and [string]$Job.format -in @('mp4','mkv')) { $downloadArgs += '--embed-thumbnail' }
         if ($Job.options.writeSubtitles) {
             $languages = [string]$Job.options.subtitleLanguages
             if ($languages -notmatch '^[\w.*,-]{1,80}$') { throw 'Subtitle language selection is invalid.' }
-            $args += @('--write-subs', '--sub-langs', $languages, '--embed-subs')
+            $downloadArgs += @('--write-subs', '--sub-langs', $languages, '--embed-subs')
         }
     }
 
-    if ($Job.options.embedMetadata) { $args += '--embed-metadata' }
-    if ($Job.options.embedChapters) { $args += '--embed-chapters' }
-    if ($Job.options.sponsorBlock) { $args += @('--sponsorblock-remove', 'sponsor') }
-    $args += @('--', [string]$Job.url)
-    return ,$args
+    if ($Job.options.embedMetadata) { $downloadArgs += '--embed-metadata' }
+    if ($Job.options.embedChapters) { $downloadArgs += '--embed-chapters' }
+    if ($Job.options.sponsorBlock) { $downloadArgs += @('--sponsorblock-remove', 'sponsor') }
+    $downloadArgs += @('--', [string]$Job.url)
+    return ,$downloadArgs
 }
 
 function Invoke-DownloadJob($Job) {
