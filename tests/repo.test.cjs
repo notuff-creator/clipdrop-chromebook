@@ -104,6 +104,8 @@ test('Render key creates a secure remembered device session and can be revoked',
 
   const protectedConfig = await call('/api/config', {headers: {Cookie: cookie}});
   assert.equal(protectedConfig.status, 200);
+  const protectedRoute = await call('/api/status/no-such-job', {headers: {Cookie: cookie}});
+  assert.equal(protectedRoute.status, 404);
 
   const disconnected = await call('/api/session', {method: 'DELETE', headers: {Cookie: cookie}});
   assert.equal(disconnected.status, 204);
