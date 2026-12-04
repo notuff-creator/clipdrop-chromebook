@@ -625,6 +625,10 @@ app.put('/api/imports/:id/chunk', privateApi, async (req, res) => {
   } catch (error) {
     await fsp.truncate(session.temporary, offset).catch(() => {});
     session.receivedBytes = offset;
+    if (session.cancelled) {
+      uploadSessions.delete(session.id);
+      await fsp.rm(session.dir,{recursive:true,force:true}).catch(() => {});
+    }
     if (!res.headersSent && !res.destroyed) res.status(400).json({error:error.message || 'The video chunk could not be uploaded.'});
   } finally {
     session.uploading = false;
@@ -658,7 +662,9 @@ app.post('/api/imports/:id/complete', privateApi, async (req, res) => {
 });
 app.delete('/api/imports/:id', privateApi, async (req, res) => {
   const session = uploadSessions.get(req.params.id);
-  if (session && !session.uploading) {
+  if (session && session.uploading) {
+    session.cancelled = true;
+  } else if (session) {
     uploadSessions.delete(req.params.id);
     await fsp.rm(session.dir,{recursive:true,force:true}).catch(() => {});
   }
