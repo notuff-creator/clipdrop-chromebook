@@ -49,8 +49,16 @@ function cleanError(value) {
   let result = errorLine || lines[lines.length - 1] || 'yt-dlp stopped without an error message.';
   result = result.replace(/^ERROR:\s*/, '');
   result = result.replace(/^\[[\w:]+\]\s*[\w-]+:\s*/, '');
-  result = result.replace(/Use --cookies-from-browser or --cookies for the authentication\./,
-    'This source requires sign-in, which the hosted ViceClips downloader does not access.');
+
+  if (/LOGIN_REQUIRED|sign in to confirm.{0,80}not a bot/i.test(result)) {
+    return 'YouTube rejected requests from this hosting server with its anti-bot sign-in check. The video URL may be valid; this is a server access restriction, not a URL error. ViceClips does not collect or use Google account cookies. Try again later or import a video file from a source that permits server downloads.';
+  }
+  if (/HTTP Error 429|Too Many Requests/i.test(result)) {
+    return 'The source is temporarily rate-limiting this server. Wait before retrying; repeated requests may extend the restriction.';
+  }
+  if (/Use --cookies-from-browser or --cookies for the authentication\./i.test(result)) {
+    return 'This source requires an authenticated session. ViceClips does not collect or store personal account cookies.';
+  }
   return result.slice(0, 360);
 }
 
