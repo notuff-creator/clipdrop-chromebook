@@ -53,6 +53,8 @@ jobs:
           grep -q 'ViceClips' /tmp/viceclips-home.html
           docker exec viceclips-smoke /opt/viceclips-venv/bin/yt-dlp --version | grep -Fx '2026.11.23'
           docker exec viceclips-smoke /opt/viceclips-venv/bin/python -c 'from importlib.metadata import version; assert version("yt-dlp-ejs") == "0.8.0"'
+          docker exec viceclips-smoke /opt/viceclips-venv/bin/python -c 'import yt_dlp_plugins.extractor.getpot_bgutil as p; assert p.__version__ == "2.0.2"'
+          docker exec viceclips-smoke test -s /opt/bgutil-ytdlp-pot-provider/server/src/generate_once.ts
           docker exec viceclips-smoke /opt/viceclips-venv/bin/yt-dlp --list-extractors | grep -qi 'youtube'
           docker exec viceclips-smoke /opt/viceclips-venv/bin/yt-dlp --list-extractors | grep -qi 'tiktok'
           docker exec viceclips-smoke /opt/viceclips-tools/deno --version | grep -q '^deno 2'
