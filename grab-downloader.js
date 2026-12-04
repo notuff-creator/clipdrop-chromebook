@@ -50,7 +50,7 @@ function cleanError(value) {
   result = result.replace(/^ERROR:\s*/, '');
   result = result.replace(/^\[[\w:]+\]\s*[\w-]+:\s*/, '');
 
-  if (/LOGIN_REQUIRED|sign in to confirm.{0,80}not a bot/i.test(result)) {
+  if (/LOGIN_REQUIRED|sign in to confirm.{0,120}(?:not a bot|human)/i.test(result)) {
     return 'YouTube rejected requests from this hosting server with its anti-bot sign-in check. The video URL may be valid; this is a server access restriction, not a URL error. ViceClips does not collect or use Google account cookies. Try again later or import a video file from a source that permits server downloads.';
   }
   if (/HTTP Error 429|Too Many Requests/i.test(result)) {
