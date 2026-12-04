@@ -207,7 +207,19 @@ function startYtDlpJob(job) {
     else stderrBuffer = buffer;
   };
 
-  const child = spawn(exe, args, { cwd: job.dir, shell: false, stdio: ['ignore', 'pipe', 'pipe'] });
+  const isYouTube = (() => {
+    try {
+      const hostname = new URL(job.url).hostname.toLowerCase();
+      return hostname === 'youtube.com' || hostname.endsWith('.youtube.com') || hostname === 'youtu.be';
+    } catch {
+      return false;
+    }
+  })();
+  const spawnExe = isYouTube ? '/usr/bin/xvfb-run' : exe;
+  const spawnArgs = isYouTube
+    ? ['-a', '-s', '-screen 0 1280x800x24', exe, ...args]
+    : args;
+  const child = spawn(spawnExe, spawnArgs, { cwd: job.dir, shell: false, stdio: ['ignore', 'pipe', 'pipe'] });
   job.child = child;
   child.stdout.on('data', chunk => consume('stdout', chunk));
   child.stderr.on('data', chunk => {
