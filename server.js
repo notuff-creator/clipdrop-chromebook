@@ -187,6 +187,8 @@ function startYtDlpJob(job) {
       const isUsefulDiagnostic =
         line.includes('PO Token Providers') ||
         (line.includes('Generating a ') && line.includes('PO Token')) ||
+        line.includes('Launching youtube.com in browser') ||
+        line.includes('Minting ') && line.includes('PO Token') ||
         line.includes('LOGIN_REQUIRED') ||
         line.includes('Sign in to confirm');
       if (isYouTube && isUsefulDiagnostic) {
