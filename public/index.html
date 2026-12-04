@@ -519,6 +519,18 @@ body{
           <div class="field"><label for="videoFormat">VIDEO FORMAT</label><select id="videoFormat"><option>mp4</option><option>webm</option><option>mkv</option></select></div>
           <div class="field"><label for="audioFormat">AUDIO FORMAT</label><select id="audioFormat"><option>mp3</option><option>m4a</option><option>opus</option><option>flac</option><option>wav</option></select></div><div class="field" id="audioQualityField" style="display:none"><label for="audioQuality">AUDIO QUALITY</label><select id="audioQuality"><option value="best">Best available</option><option value="320">320 kbps</option><option value="192">192 kbps</option><option value="128">128 kbps</option></select></div>
         </div>
+        <div class="field">
+          <label for="downloadEngine">DOWNLOAD ENGINE</label>
+          <select id="downloadEngine"><option value="windows" selected>My Windows PC · recommended for YouTube</option><option value="server">ViceClips cloud server</option></select>
+          <p class="small muted" style="margin:6px 0">Windows helper: <strong id="workerStatus">Checking connection…</strong></p>
+          <button class="btn secondary" id="pairWindows" type="button" style="width:100%">Connect Windows PC</button>
+          <div id="workerPairPanel" hidden style="margin-top:10px;padding:12px;border:1px solid rgba(255,255,255,.12);border-radius:12px;background:rgba(255,255,255,.035)">
+            <div class="small muted">ONE-TIME PAIRING CODE · EXPIRES IN 5 MINUTES</div>
+            <div id="workerPairCode" style="font-size:22px;font-weight:800;letter-spacing:3px;margin:7px 0 10px"></div>
+            <a class="btn secondary" href="/Start-ViceClips-Worker.ps1" download style="display:block;text-align:center;text-decoration:none">↓ Download Windows helper</a>
+            <p class="small muted" style="margin:9px 0 0">Open the downloaded script in PowerShell and enter this code. Keep the helper running while you download. It connects outward to ViceClips over HTTPS and does not open a port on your PC.</p>
+          </div>
+        </div>
         <label class="check"><input type="checkbox" id="rights"><span>I own this media or have the rights and platform permission needed to download and edit it.</span></label>
         <div class="actions source-actions"><button class="btn" id="addQueue">Add to queue</button><button class="btn secondary" id="startQueue">Start queue</button></div>
         <div class="source-platforms"><span>YouTube</span><span>TikTok</span><span>Twitch</span><span>Kick</span><span>Vimeo</span></div>
@@ -650,6 +662,7 @@ async function restoreSession(){
    sessionStorage.removeItem('viceclips-token');
    unlockApp();
    setServer(true,session.remembered?'Access saved on this device':'Access active for this session');
+   refreshWorkerStatus();
    return;
   }
   const previousKey=legacyToken();
@@ -683,6 +696,7 @@ $('accessForm').addEventListener('submit',async event=>{
   $('accessCode').value='';
   unlockApp();
   setServer(true,data.remembered?'Access saved on this device':'Access active for this session');
+  refreshWorkerStatus();
   notify(data.remembered?'Welcome to ViceClips. This device is remembered for 30 days.':'Welcome to ViceClips.');
   if($('clipSource').value)loadSourcePreview($('clipSource').value);
  }catch(error){
@@ -692,9 +706,30 @@ $('accessForm').addEventListener('submit',async event=>{
   button.disabled=false;button.innerHTML='Open ViceClips <span aria-hidden="true">→</span>';
  }
 });
-function addQueue(){const url=$('mediaUrl').value.trim();if(!url)return notify('Paste a source URL first.');if(!$('rights').checked)return notify('Confirm your rights before adding a download.');if(queue.length>=30)return notify('Queue is full (30 items).');queue.push({id:crypto.randomUUID(),url,mode:$('mode').value,quality:$('quality').value,audioQuality:$('audioQuality').value,format:$('mode').value==='audio'?$('audioFormat').value:$('videoFormat').value,rightsConfirmed:true,status:'queued',progress:0,added:Date.now()});$('mediaUrl').value='';save();notify('Added to the download queue.');}
+function addQueue(){const url=$('mediaUrl').value.trim();if(!url)return notify('Paste a source URL first.');if(!$('rights').checked)return notify('Confirm your rights before adding a download.');if(queue.length>=30)return notify('Queue is full (30 items).');queue.push({id:crypto.randomUUID(),url,engine:$('downloadEngine').value,mode:$('mode').value,quality:$('quality').value,audioQuality:$('audioQuality').value,format:$('mode').value==='audio'?$('audioFormat').value:$('videoFormat').value,rightsConfirmed:true,status:'queued',progress:0,added:Date.now()});$('mediaUrl').value='';save();notify('Added to the download queue.');}
 $('addQueue').addEventListener('click',addQueue);$('startQueue').addEventListener('click',processQueue);
 function delay(ms){return new Promise(resolve=>setTimeout(resolve,ms));}
+
+async function refreshWorkerStatus(){
+ if(!backendAuthenticated)return;
+ try{
+  const status=await api('/api/worker/status',undefined,'GET');
+  $('workerStatus').textContent=status.online?(status.count+' Windows PC'+(status.count===1?'':'s')+' connected'):'Offline — start the Windows helper';
+  $('workerStatus').style.color=status.online?'#a8d9b4':'#c7a2a2';
+ }catch(error){$('workerStatus').textContent='Could not check helper connection';}
+}
+$('pairWindows').addEventListener('click',async()=>{
+ const button=$('pairWindows');button.disabled=true;button.textContent='Generating code…';
+ try{
+  const result=await api('/api/worker/pair');
+  $('workerPairCode').textContent=result.code;
+  $('workerPairPanel').hidden=false;
+  $('workerStatus').textContent='Pairing code ready';
+  notify('One-time Windows pairing code created.');
+ }catch(error){notify(error.message||'Could not create a pairing code.');}
+ finally{button.disabled=false;button.textContent='Generate a new pairing code';}
+});
+
 function addCompletedSource(item){
  if(item.mode!=='audio'&&item.jobId&&!sources.some(source=>source.id===item.jobId)){
   sources.unshift({id:item.jobId,title:item.filename||'Downloaded video',url:item.url,audioOnly:false,created:Date.now()});
@@ -707,7 +742,7 @@ async function processItem(item){
  if(item.status==='starting'&&!item.jobId)item.status='queued';
  if(item.status==='queued'){
   item.status='starting';item.error='';save();
-  const started=await api('/api/download',{url:item.url,mode:item.mode,quality:item.quality,audioQuality:item.audioQuality||'best',format:item.format,rightsConfirmed:item.rightsConfirmed});
+  const started=await api('/api/download',{url:item.url,engine:item.engine||'server',mode:item.mode,quality:item.quality,audioQuality:item.audioQuality||'best',format:item.format,rightsConfirmed:item.rightsConfirmed});
   item.jobId=started.id;item.status='downloading';save();
  }
  if(!item.jobId)throw new Error('This queue item has no active server job. Retry it.');
@@ -861,6 +896,7 @@ function paintQueue(){
 function paintHistory(){[$('recentList'),$('projectList')].forEach(root=>{root.innerHTML='';if(!history.length){root.innerHTML='<div class="empty">No projects yet.</div>';return;}history.slice(0,12).forEach(x=>{const el=document.createElement('div');el.className='item';el.innerHTML='<div class="thumb">▣</div><div class="item-main"><div class="item-title"></div><div class="item-meta"></div></div><span class="badge"></span>';el.querySelector('.item-title').textContent=x.title;el.querySelector('.item-meta').textContent=x.type+' · '+new Date(x.created).toLocaleString();el.querySelector('.badge').textContent=x.status;root.appendChild(el);});});}
 function render(){paintQueue();paintHistory();$('statSources').textContent=sources.length;$('statClips').textContent=history.filter(x=>x.type==='clip'&&x.status==='completed').length;$('statQueue').textContent=queue.filter(x=>x.status==='queued'||x.status==='downloading'||x.status==='starting').length;refreshSources();updateTimeline();}
 $('clearHistory').addEventListener('click',()=>{history.length=0;save();});
+ setInterval(refreshWorkerStatus,8000);
 function syncModeOptions(){const audio=$('mode').value==='audio';$('quality').disabled=audio;$('videoFormat').disabled=audio;$('audioFormat').disabled=!audio;$('audioQualityField').style.display=audio?'block':'none';} $('mode').addEventListener('change',syncModeOptions);syncModeOptions();
 
 function formatTime(seconds){
