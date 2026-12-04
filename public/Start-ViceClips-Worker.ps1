@@ -126,9 +126,10 @@ function Install-WorkerAutoStart {
     $powershellPath = Join-Path $PSHOME 'powershell.exe'
     $arguments = '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $InstalledScriptPath + '" -Background'
     $action = New-ScheduledTaskAction -Execute $powershellPath -Argument $arguments -WorkingDirectory $AppDir
-    $triggers = @((New-ScheduledTaskTrigger -AtStartup))
-    try { $triggers += New-ScheduledTaskTrigger -AtLogOn -User $currentUser } catch { }
-    $principal = New-ScheduledTaskPrincipal -UserId $currentUser -LogonType S4U -RunLevel Limited
+    # Interactive logon preserves this user's DPAPI token and normal outbound network access.
+    # Keep the Windows account signed in (the screen may be locked) for 24/7 operation.
+    $triggers = @((New-ScheduledTaskTrigger -AtLogOn -User $currentUser))
+    $principal = New-ScheduledTaskPrincipal -UserId $currentUser -LogonType Interactive -RunLevel Limited
     $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
     $task = New-ScheduledTask -Action $action -Trigger $triggers -Principal $principal -Settings $settings
     Register-ScheduledTask -TaskName $TaskName -InputObject $task -Force | Out-Null
