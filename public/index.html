@@ -570,7 +570,7 @@ body{
 
   <section class="view" id="view-settings">
     <div class="hero"><div><div class="eyebrow">WORKSPACE SETTINGS</div><h1>Connect your server.</h1><p>Your Chromebook talks to the private Linux backend. Keep the access token private.</p></div></div>
-    <section class="card"><div class="card-head"><h2>Private backend</h2><span class="badge" id="connectionBadge">Not connected</span></div><div class="field"><label for="serverToken">PRIVATE SERVER ACCESS TOKEN</label><input class="input" id="serverToken" type="password" autocomplete="off" placeholder="Paste the token from Render environment settings"></div><div class="actions"><button class="btn" id="saveToken">Connect &amp; save for this tab</button><button class="btn secondary" id="forgetToken">Disconnect</button></div><p class="small muted">The token is kept in this tab's session storage. Do not paste it into GitHub, source files, or screenshots.</p></section>
+    <section class="card"><div class="card-head"><h2>Private backend</h2><span class="badge" id="connectionBadge">Not connected</span></div><div class="field"><label for="serverToken">RENDER PRIVATE ACCESS KEY</label><input class="input" id="serverToken" type="password" autocomplete="off" placeholder="Paste VICECLIPS_PRIVATE_ACCESS_TOKEN"></div><label class="check" style="margin-top:14px"><input type="checkbox" id="rememberDevice" checked><span>Remember this device for 30 days</span></label><div class="actions"><button class="btn" id="saveToken">Connect &amp; remember device</button><button class="btn secondary" id="forgetToken">Disconnect</button></div><p class="small muted">Your key is exchanged for a signed, HttpOnly browser cookie. The key itself is not saved in browser storage or written to GitHub. On this device, ViceClips reconnects automatically for 30 days.</p></section>
   </section>
 </main></div>
 <div class="toast" id="toast"></div>
@@ -583,8 +583,14 @@ const queue=JSON.parse(localStorage.getItem('vc-queue')||'[]');
 const history=JSON.parse(localStorage.getItem('vc-history')||'[]');
 const sources=JSON.parse(localStorage.getItem('vc-sources')||'[]');
 let queueBusy=false;
-function token(){return sessionStorage.getItem('viceclips-token')||'';}
-function headers(){return {'Content-Type':'application/json','X-ViceClips-Private-Token':token()};}
+let backendAuthenticated=false;
+function legacyToken(){return sessionStorage.getItem('viceclips-token')||'';}
+function headers(){
+ const result={'Content-Type':'application/json'};
+ const legacy=legacyToken();
+ if(legacy)result['X-ViceClips-Private-Token']=legacy;
+ return result;
+}
 function save(){localStorage.setItem('vc-queue',JSON.stringify(queue));localStorage.setItem('vc-history',JSON.stringify(history.slice(0,100)));localStorage.setItem('vc-sources',JSON.stringify(sources.slice(0,30)));render();}
 function notify(msg){$('toast').textContent=msg;$('toast').classList.add('show');setTimeout(()=>$('toast').classList.remove('show'),2800);}
 function go(view){
@@ -602,11 +608,60 @@ function go(view){
 }
 document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.view)));
 document.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.go)));
-async function api(path,body,method){const response=await fetch(path,{method:method||'POST',headers:headers(),body:body===undefined?undefined:JSON.stringify(body)});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||('Request failed ('+response.status+')'));return data;}
+async function api(path,body,method){const response=await fetch(path,{method:method||'POST',headers:headers(),credentials:'same-origin',body:body===undefined?undefined:JSON.stringify(body)});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||('Request failed ('+response.status+')'));return data;}
 function setServer(ok,label){$('serverDot').style.background=ok?'#7dd3a6':'#9b7280';$('serverState').textContent=label;$('topServer').textContent=ok?'Backend connected':'Backend disconnected';$('connectionBadge').textContent=ok?'Connected':'Not connected';}
-async function health(){try{const d=await fetch('/api/health').then(r=>r.json());setServer(!!d.privateApiConfigured,d.privateApiConfigured?'Server ready — token required':'Server deployed — add token');}catch(_){setServer(false,'Backend not reachable');}}
-$('saveToken').addEventListener('click',async()=>{const t=$('serverToken').value.trim();if(t.length<32)return notify('That token looks too short.');sessionStorage.setItem('viceclips-token',t);try{await api('/api/config',undefined,'GET');notify('Private server connected.');health();if($('clipSource').value)loadSourcePreview($('clipSource').value);}catch(e){sessionStorage.removeItem('viceclips-token');notify(e.message);}});
-$('forgetToken').addEventListener('click',()=>{sessionStorage.removeItem('viceclips-token');$('serverToken').value='';setServer(false,'Disconnected');notify('Server token removed from this tab.');});
+async function health(){try{const d=await fetch('/api/health',{credentials:'same-origin'}).then(r=>r.json());if(!backendAuthenticated)setServer(false,d.privateApiConfigured?'Server ready — connect once in Settings':'Server not configured');}catch(_){if(!backendAuthenticated)setServer(false,'Backend not reachable');}}
+async function restoreSession(){
+ try{
+  const response=await fetch('/api/session',{credentials:'same-origin'});
+  const session=await response.json().catch(()=>({}));
+  if(response.ok&&session.authenticated){
+   backendAuthenticated=true;
+   setServer(true,session.remembered?'Connected · remembered on this device':'Connected · browser session');
+   return;
+  }
+  const previousKey=legacyToken();
+  if(previousKey){
+   const migrated=await fetch('/api/session',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({token:previousKey,remember:true})});
+   const result=await migrated.json().catch(()=>({}));
+   if(!migrated.ok)throw new Error(result.error||'The saved key could not be restored.');
+   sessionStorage.removeItem('viceclips-token');
+   backendAuthenticated=true;
+   setServer(true,'Connected · remembered on this device');
+   notify('Your previous connection is now saved securely on this device.');
+   return;
+  }
+  backendAuthenticated=false;
+  setServer(false,'Server ready — connect once in Settings');
+ }catch(error){
+  backendAuthenticated=false;
+  setServer(false,error.message||'Could not restore the saved connection');
+ }
+}
+$('saveToken').addEventListener('click',async()=>{
+ const t=$('serverToken').value.trim();
+ if(t.length<32)return notify('That key looks too short.');
+ try{
+  const response=await fetch('/api/session',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({token:t,remember:$('rememberDevice').checked})});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(data.error||'Could not connect to the private backend.');
+  sessionStorage.removeItem('viceclips-token');
+  $('serverToken').value='';
+  backendAuthenticated=true;
+  setServer(true,data.remembered?'Connected · remembered for 30 days':'Connected · browser session');
+  notify(data.remembered?'Connected. ViceClips will remember this device for 30 days.':'Connected for this browser session.');
+  if($('clipSource').value)loadSourcePreview($('clipSource').value);
+ }catch(error){backendAuthenticated=false;notify(error.message);}
+});
+$('forgetToken').addEventListener('click',async()=>{
+ try{await fetch('/api/session',{method:'DELETE',credentials:'same-origin'});}
+ catch(_){}
+ sessionStorage.removeItem('viceclips-token');
+ $('serverToken').value='';
+ backendAuthenticated=false;
+ setServer(false,'Disconnected');
+ notify('This device has been disconnected.');
+});
 function addQueue(){const url=$('mediaUrl').value.trim();if(!url)return notify('Paste a source URL first.');if(!$('rights').checked)return notify('Confirm your rights before adding a download.');if(queue.length>=30)return notify('Queue is full (30 items).');queue.push({id:crypto.randomUUID(),url,mode:$('mode').value,quality:$('quality').value,audioQuality:$('audioQuality').value,format:$('mode').value==='audio'?$('audioFormat').value:$('videoFormat').value,rightsConfirmed:true,status:'queued',progress:0,added:Date.now()});$('mediaUrl').value='';save();notify('Added to the download queue.');}
 $('addQueue').addEventListener('click',addQueue);$('startQueue').addEventListener('click',processQueue);
 function delay(ms){return new Promise(resolve=>setTimeout(resolve,ms));}
@@ -646,7 +701,7 @@ async function processItem(item){
 }
 async function processQueue(){
  if(queueBusy)return;
- if(!token())return notify('Connect your private backend token in Settings.');
+ if(!backendAuthenticated)return notify('Connect your private backend once in Settings.');
  queueBusy=true;
  try{
   const pending=queue.filter(item=>['queued','starting','downloading'].includes(item.status));
@@ -722,7 +777,7 @@ async function loadSourcePreview(sourceId){
  }
 }
 $('renderClip').addEventListener('click',async()=>{
- if(!token())return notify('Connect the private server first.');
+ if(!backendAuthenticated)return notify('Connect the private server once in Settings.');
  const sourceId=$('clipSource').value;
  if(!sourceId)return notify('Choose a completed video source.');
  const start=Number($('clipStart').value),end=Number($('clipEnd').value);
@@ -834,7 +889,9 @@ $('togglePlayback').addEventListener('click',()=>{
  else video.pause();
 });
 
-health();render();
+health();render();restoreSession().then(()=>{
+ if(backendAuthenticated&&$('clipSource').value)loadSourcePreview($('clipSource').value);
+});
 if($('clipSource').value)loadSourcePreview($('clipSource').value);
 })();
 </script>
