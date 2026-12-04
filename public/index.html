@@ -520,6 +520,7 @@ body{
           <div class="field"><label for="audioFormat">AUDIO FORMAT</label><select id="audioFormat"><option>mp3</option><option>m4a</option><option>opus</option><option>flac</option><option>wav</option></select></div><div class="field" id="audioQualityField" style="display:none"><label for="audioQuality">AUDIO QUALITY</label><select id="audioQuality"><option value="best">Best available</option><option value="320">320 kbps</option><option value="192">192 kbps</option><option value="128">128 kbps</option></select></div>
         </div>
         <label class="check"><input type="checkbox" id="rights"><span>I own this media or have the rights and platform permission needed to download and edit it.</span></label>
+        <label class="check"><input type="checkbox" id="allowPipedFallback"><span>Allow Piped backup for public YouTube videos if the direct server download is blocked. This sends the video ID to an independent public Piped instance, which may proxy the video stream. Do not use this for private or unlisted links.</span></label>
         <div class="actions source-actions"><button class="btn" id="addQueue">Add to queue</button><button class="btn secondary" id="startQueue">Start queue</button></div>
         <div class="source-platforms"><span>YouTube</span><span>TikTok</span><span>Twitch</span><span>Kick</span><span>Vimeo</span></div>
         <div class="queue-section">
@@ -692,7 +693,7 @@ $('accessForm').addEventListener('submit',async event=>{
   button.disabled=false;button.innerHTML='Open ViceClips <span aria-hidden="true">→</span>';
  }
 });
-function addQueue(){const url=$('mediaUrl').value.trim();if(!url)return notify('Paste a source URL first.');if(!$('rights').checked)return notify('Confirm your rights before adding a download.');if(queue.length>=30)return notify('Queue is full (30 items).');queue.push({id:crypto.randomUUID(),url,mode:$('mode').value,quality:$('quality').value,audioQuality:$('audioQuality').value,format:$('mode').value==='audio'?$('audioFormat').value:$('videoFormat').value,rightsConfirmed:true,status:'queued',progress:0,added:Date.now()});$('mediaUrl').value='';save();notify('Added to the download queue.');}
+function addQueue(){const url=$('mediaUrl').value.trim();if(!url)return notify('Paste a source URL first.');if(!$('rights').checked)return notify('Confirm your rights before adding a download.');if(queue.length>=30)return notify('Queue is full (30 items).');queue.push({id:crypto.randomUUID(),url,mode:$('mode').value,quality:$('quality').value,audioQuality:$('audioQuality').value,format:$('mode').value==='audio'?$('audioFormat').value:$('videoFormat').value,rightsConfirmed:true,allowPipedFallback:$('allowPipedFallback').checked,status:'queued',progress:0,added:Date.now()});$('mediaUrl').value='';save();notify('Added to the download queue.');}
 $('addQueue').addEventListener('click',addQueue);$('startQueue').addEventListener('click',processQueue);
 function delay(ms){return new Promise(resolve=>setTimeout(resolve,ms));}
 function addCompletedSource(item){
@@ -707,7 +708,7 @@ async function processItem(item){
  if(item.status==='starting'&&!item.jobId)item.status='queued';
  if(item.status==='queued'){
   item.status='starting';item.error='';save();
-  const started=await api('/api/download',{url:item.url,mode:item.mode,quality:item.quality,audioQuality:item.audioQuality||'best',format:item.format,rightsConfirmed:item.rightsConfirmed});
+  const started=await api('/api/download',{url:item.url,mode:item.mode,quality:item.quality,audioQuality:item.audioQuality||'best',format:item.format,rightsConfirmed:item.rightsConfirmed,allowPipedFallback:item.allowPipedFallback===true});
   item.jobId=started.id;item.status='downloading';save();
  }
  if(!item.jobId)throw new Error('This queue item has no active server job. Retry it.');
