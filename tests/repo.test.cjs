@@ -11,6 +11,8 @@ const TOKEN = 'viceclips-test-token-0123456789abcdef0123456789abcdef';
 process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN = TOKEN;
 const DEMO_GUEST_CODE = 'test-only-guest-code';
 process.env.VICECLIPS_GUEST_ACCESS_CODE = DEMO_GUEST_CODE;
+process.env.NODE_ENV = 'test';
+process.env.VICECLIPS_MAX_UPLOAD_BYTES = '1048576';
 const app = require('../server');
 let server;
 let base;
@@ -160,6 +162,101 @@ test('download endpoint rejects unsupported source domains', async () => {
   assert.match((await response.json()).error, /supported public-source list/i);
 });
 
+
+function mp4HeaderFixture() {
+  const buffer = Buffer.alloc(16);
+  buffer.writeUInt32BE(16, 0);
+  buffer.write('ftyp', 4, 'ascii');
+  buffer.write('isom', 8, 'ascii');
+  buffer.writeUInt32BE(0, 12);
+  return buffer;
+}
+
+test('Chromebook import uses ordered resumable chunks and completes as an editable source', async () => {
+  const fixture=mp4HeaderFixture();
+  const start=await call('/api/imports',{method:'POST',headers:auth({'Content-Type':'application/json'}),body:JSON.stringify({filename:'sample.mp4',mime:'video/mp4',size:fixture.length})});
+  assert.equal(start.status,201);
+  const session=await start.json();
+  assert.equal(session.chunkBytes,4*1024*1024);
+  assert.equal(session.maxBytes,1048576);
+  const incomplete=await call('/api/imports/'+session.id+'/complete',{method:'POST',headers:auth({'Content-Type':'application/json'})});
+  assert.equal(incomplete.status,409);
+  const wrongOffset=await call('/api/imports/'+session.id+'/chunk',{method:'PUT',headers:auth({'Content-Type':'application/octet-stream','X-ViceClips-Upload-Offset':'1'}),body:fixture});
+  assert.equal(wrongOffset.status,409);
+  const chunk=await call('/api/imports/'+session.id+'/chunk',{method:'PUT',headers:auth({'Content-Type':'application/octet-stream','X-ViceClips-Upload-Offset':'0'}),body:fixture});
+  assert.equal(chunk.status,200);
+  assert.equal((await chunk.json()).receivedBytes,fixture.length);
+  const complete=await call('/api/imports/'+session.id+'/complete',{method:'POST',headers:auth({'Content-Type':'application/json'})});
+  assert.equal(complete.status,201);
+  const result=await complete.json();
+  const job=app.locals.jobs.get(result.id);
+  assert.equal(job.status,'completed');
+  assert.equal(job.sourceKind,'upload');
+  assert.deepEqual(fs.readFileSync(job.filePath),fixture);
+  assert.equal(app.locals.uploadSessions.has(session.id),false);
+  const clipRequest=await call('/api/clip',{method:'POST',headers:auth({'Content-Type':'application/json'}),body:JSON.stringify({sourceId:result.id,start:0,end:10})});
+  assert.equal(clipRequest.status,202);
+  const clip=await clipRequest.json();
+  const clipJob=app.locals.clips.get(clip.id);
+  app.locals.jobs.delete(result.id);
+  fs.rmSync(job.dir,{recursive:true,force:true});
+  if(clipJob&&clipJob.dir)fs.rmSync(clipJob.dir,{recursive:true,force:true});
+  app.locals.clips.delete(clip.id);
+});
+test('chunked video import requires workspace authentication', async () => {
+  const response=await call('/api/imports',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({filename:'sample.mp4',mime:'video/mp4',size:16})});
+  assert.equal(response.status,401);
+});
+
+test('video import requires workspace authentication', async () => {
+  const response = await call('/api/import', {method:'PUT',headers:{'Content-Type':'application/octet-stream','X-ViceClips-Filename':'sample.mp4'},body:mp4HeaderFixture()});
+  assert.equal(response.status, 401);
+});
+test('authenticated Chromebook video import creates a completed Clip Studio source', async () => {
+  const fixture = mp4HeaderFixture();
+  const response = await call('/api/import', {method:'PUT',headers:auth({'Content-Type':'application/octet-stream','X-ViceClips-Filename':encodeURIComponent('../../my clip.mp4'),'X-ViceClips-File-Type':'video/mp4'}),body:fixture});
+  assert.equal(response.status, 201);
+  const result = await response.json();
+  assert.equal(result.status, 'completed');
+  assert.equal(result.filename, 'my clip.mp4');
+  assert.equal(result.bytes, fixture.length);
+  const job = app.locals.jobs.get(result.id);
+  assert.equal(job.sourceKind, 'upload');
+  assert.equal(job.status, 'completed');
+  assert.equal(job.audioOnly, false);
+  assert.equal(path.basename(job.filePath), 'source.mp4');
+  assert.ok(job.filePath.startsWith(job.dir + path.sep));
+  assert.deepEqual(fs.readFileSync(job.filePath), fixture);
+  const clipRequest = await call('/api/clip', {method:'POST',headers:auth({'Content-Type':'application/json'}),body:JSON.stringify({sourceId:result.id,start:0,end:10})});
+  assert.equal(clipRequest.status, 202, 'uploaded sources are accepted by the existing clip-render endpoint');
+  const clip = await clipRequest.json();
+  const clipJob = app.locals.clips.get(clip.id);
+  app.locals.jobs.delete(result.id);
+  fs.rmSync(job.dir,{recursive:true,force:true});
+  if (clipJob && clipJob.dir) fs.rmSync(clipJob.dir,{recursive:true,force:true});
+  app.locals.clips.delete(clip.id);
+});
+test('video import rejects file extension and MIME mismatches', async () => {
+  const response = await call('/api/import', {method:'PUT',headers:auth({'Content-Type':'application/octet-stream','X-ViceClips-Filename':'sample.mp4','X-ViceClips-File-Type':'video/webm'}),body:mp4HeaderFixture()});
+  assert.equal(response.status, 415);
+});
+test('video import rejects files with unsupported content signatures', async () => {
+  const response = await call('/api/import', {method:'PUT',headers:auth({'Content-Type':'application/octet-stream','X-ViceClips-Filename':'fake.mp4','X-ViceClips-File-Type':'video/mp4'}),body:Buffer.from('this is not a video file')});
+  assert.equal(response.status, 400);
+  assert.match((await response.json()).error,/contents do not match/i);
+});
+test('video import enforces its upload size limit before reading the body', async () => {
+  assert.equal(app.locals.maxUploadBytes, 1048576);
+  const http = require('node:http');
+  const response = await new Promise((resolve,reject)=>{
+    const request=http.request(new URL('/api/import',base),{method:'PUT',headers:auth({'Content-Type':'application/octet-stream','Content-Length':'1048577','X-ViceClips-Filename':'large.mp4','X-ViceClips-File-Type':'video/mp4'})},res=>{
+      let body='';res.setEncoding('utf8');res.on('data',chunk=>body+=chunk);res.on('end',()=>resolve({status:res.statusCode,body}));
+    });
+    request.on('error',reject);request.end();
+  });
+  assert.equal(response.status,413);
+});
+
 test('clip endpoint requires an existing completed video source', async () => {
   const response = await call('/api/clip', {
     method: 'POST',
@@ -227,6 +324,13 @@ test('Clip Studio renders the glass three-panel editing workspace', async () => 
   assert.match(html, /id="clipEnd"/);
   assert.match(html, /id="clipPreview"/);
   assert.match(html, /id="mediaUrl"/);
+  assert.match(html, /id="videoFileInput"/);
+  assert.match(html, /id="fileDropZone"/);
+  assert.match(html, /id="fileUploadBar"/);
+  assert.match(html, /function importVideoFile\(file\)/);
+  assert.match(html, /function uploadVideoChunk\(sessionId,chunk,offset,total\)/);
+  assert.match(html, /api\/imports/);
+  assert.match(html, /1 GB per file/);
   assert.match(html, /id="queueList"/);
   assert.match(html, /id="clipDownload"/);
   assert.match(html, /function loadSourcePreview\(sourceId\)/);
