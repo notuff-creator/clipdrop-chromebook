@@ -133,7 +133,7 @@ function Install-WorkerAutoStart {
     $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
     $task = New-ScheduledTask -Action $action -Trigger $triggers -Principal $principal -Settings $settings
     Register-ScheduledTask -TaskName $TaskName -InputObject $task -Force | Out-Null
-    Write-Status 'Automatic startup is installed. The worker will restart with Windows and after failures.'
+    Write-Status 'Automatic sign-in startup is installed. The worker restarts when this Windows account signs in and after failures.'
     Start-ScheduledTask -TaskName $TaskName
 }
 
