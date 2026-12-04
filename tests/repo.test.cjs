@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const vm = require('node:vm');
+const crypto = require('node:crypto');
 const { once } = require('node:events');
 
 const root = path.join(__dirname, '..');
@@ -120,6 +121,20 @@ test('Render key creates a secure remembered device session and can be revoked',
   assert.equal(deniedAfterLogout.status, 401);
 });
 
+
+test('legacy sessions are cleared and must choose an owner or customer code', async () => {
+  const payload = Buffer.from(JSON.stringify({exp: Date.now() + 60000, remembered: true})).toString('base64url');
+  const signature = crypto.createHmac('sha256', TOKEN).update(payload).digest('base64url');
+  const cookie = 'viceclips_session=' + payload + '.' + signature;
+  const session = await call('/api/session', {headers: {Cookie: cookie}});
+  assert.equal(session.status, 200);
+  const data = await session.json();
+  assert.equal(data.authenticated, false);
+  assert.equal(data.role, null);
+  assert.match(session.headers.get('set-cookie') || '', /Max-Age=0/);
+  const denied = await call('/api/status/no-such-job', {headers: {Cookie: cookie}});
+  assert.equal(denied.status, 401);
+});
 
 test('customer code opens public access and can be handed off from the private site', async () => {
   const rejected = await call('/api/session', {
