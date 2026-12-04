@@ -46,6 +46,9 @@ test('video command uses Grab-style progress reporting and reliable final path o
   });
 
   assert.ok(args.includes('--force-ipv4'));
+  const extractorArgs = args.filter((value, index) => args[index - 1] === '--extractor-args');
+  assert.ok(extractorArgs.includes('youtube:player-client=mweb,tv,web_safari'));
+  assert.ok(extractorArgs.includes('youtubepot-bgutilscript:server_home=/opt/bgutil-ytdlp-pot-provider/server'));
   assert.ok(args.includes('--progress-template'));
   assert.match(args[args.indexOf('--progress-template') + 1], /^download:VICECLIPS_PROGRESS /);
   assert.deepEqual(args.slice(args.indexOf('--print-to-file'), args.indexOf('--print-to-file') + 3),
