@@ -16,10 +16,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Deno is pinned separately and provides the recommended JS runtime for YouTube.
 RUN set -eux; \
     python3 -m venv /opt/viceclips-venv; \
-    mkdir -p /opt/viceclips-tools /tmp/viceclips-wheels; \
+    mkdir -p /opt/viceclips-tools /opt/bgutil-ytdlp-pot-provider/server /tmp/viceclips-wheels; \
     /opt/viceclips-venv/bin/pip download --no-deps --only-binary=:all: --dest /tmp/viceclips-wheels \
       yt-dlp==2026.11.23 yt-dlp-ejs==0.8.0 curl-cffi==0.17.0 cffi==2.1.1 \
-      pycparser==3.12 certifi==2026.10.19; \
+      pycparser==3.12 certifi==2026.10.19 bgutil-ytdlp-pot-provider==2.0.2; \
     printf '%s  %s\n' 'e9188e0c559905f7ee05acc1ba0b6fb3f310e7565bf6dea5f62b5300e0775e35' '/tmp/viceclips-wheels/yt_dlp-2026.11.23-py3-none-any.whl' | sha256sum -c -; \
     printf '%s  %s\n' '79300e5fca7f937a1eeede11f0456862c1b41107ce1d726871e0207424f4bdb4' '/tmp/viceclips-wheels/yt_dlp_ejs-0.8.0-py3-none-any.whl' | sha256sum -c -; \
     printf '%s  %s\n' 'af0782d5e340b65fd76701630f0284a8f8243d77df5f2637efd09a4b009f4e24' '/tmp/viceclips-wheels/curl_cffi-0.17.0-cp310-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl' | sha256sum -c -; \
@@ -33,7 +33,15 @@ RUN set -eux; \
     unzip -q /tmp/deno.zip -d /tmp/deno-unpack; \
     install -m 755 /tmp/deno-unpack/deno /opt/viceclips-tools/deno; \
     rm -rf /tmp/deno.zip /tmp/deno-unpack; \
+    curl -fsSL https://github.com/Brainicism/bgutil-ytdlp-pot-provider/archive/26475e9d3665b972c4aeb83b4dbaafcf64b88438.tar.gz -o /tmp/bgutil-pot.tar.gz; \
+    tar -xzf /tmp/bgutil-pot.tar.gz --strip-components=1 -C /opt/bgutil-ytdlp-pot-provider; \
+    cd /opt/bgutil-ytdlp-pot-provider/server; \
+    /opt/viceclips-tools/deno install --frozen --allow-scripts=npm:canvas@3.2.3; \
+    /opt/viceclips-tools/deno cache --frozen src/generate_once.ts; \
+    cd /; rm -f /tmp/bgutil-pot.tar.gz; \
     /opt/viceclips-venv/bin/yt-dlp --version | grep -Fx '2026.11.23'; \
+    /opt/viceclips-venv/bin/python -c 'import yt_dlp_plugins.extractor.getpot_bgutil as p; assert p.__version__ == "2.0.2"; print("BgUtils PO-token plugin " + p.__version__)'; \
+    test -s /opt/bgutil-ytdlp-pot-provider/server/src/generate_once.ts; \
     /opt/viceclips-venv/bin/python -c 'from importlib.metadata import version; assert version("yt-dlp-ejs") == "0.8.0"; print("yt-dlp-ejs " + version("yt-dlp-ejs"))'; \
     /opt/viceclips-venv/bin/python -c 'import certifi, cffi, curl_cffi, pycparser; print("curl_cffi " + curl_cffi.__version__)'; \
     /opt/viceclips-venv/bin/yt-dlp --list-impersonate-targets | grep -qi 'firefox'; \
