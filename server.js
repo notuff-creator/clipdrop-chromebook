@@ -157,6 +157,45 @@ function sendInlineMedia(res,filePath) {
 function apiError(res, error, code) {
   res.status(code || 400).json({ error: error && error.message ? error.message : 'The request could not be completed.' });
 }
+
+const UPLOAD_TYPES = {
+  mp4: { mime: ['video/mp4', 'application/mp4'], signature: 'mp4' },
+  webm: { mime: ['video/webm'], signature: 'ebml' },
+  mkv: { mime: ['video/x-matroska', 'video/mkv'], signature: 'ebml' }
+};
+function cleanUploadFilename(raw) {
+  let value = String(raw || 'video').slice(0, 700);
+  try { value = decodeURIComponent(value); } catch { /* keep the raw header */ }
+  value = value.replace(/\\/g, '/');
+  value = path.posix.basename(value).replace(/[\r\n\0]/g, '').trim();
+  value = value.replace(/[^A-Za-z0-9 ._()\[\]-]/g, '_').replace(/^\.+/, '').slice(0, 140);
+  if (!value || value === '.' || value === '..') value = 'uploaded-video.mp4';
+  return value;
+}
+async function hasSupportedVideoSignature(filePath, signature) {
+  const handle = await fsp.open(filePath, 'r');
+  try {
+    const buffer = Buffer.alloc(16);
+    const result = await handle.read(buffer, 0, buffer.length, 0);
+    if (result.bytesRead < 12) return false;
+    if (signature === 'mp4') return buffer.toString('ascii', 4, 8) === 'ftyp';
+    return buffer[0] === 0x1a && buffer[1] === 0x45 && buffer[2] === 0xdf && buffer[3] === 0xa3;
+  } finally { await handle.close(); }
+}
+async function probeUploadedVideo(filePath) {
+  if (process.env.NODE_ENV === 'test') return;
+  const executable = process.env.FFPROBE_PATH || '/usr/bin/ffprobe';
+  await new Promise((resolve, reject) => {
+    const child = spawn(executable, ['-v','error','-select_streams','v:0','-show_entries','stream=codec_type','-of','default=noprint_wrappers=1:nokey=1',filePath], {shell:false});
+    let output = '';
+    child.stdout.on('data', chunk => { output += chunk.toString(); });
+    child.on('error', err => reject(new Error('Video validation is unavailable on the server: ' + err.message)));
+    child.on('close', code => {
+      if (code === 0 && output.trim().split(/\s+/).includes('video')) resolve();
+      else reject(new Error('This file could not be verified as a playable video. Export it as MP4 or WebM and try again.'));
+    });
+  });
+}
 function publicJob(j) {
   return { id: j.id, status: j.status, progress: j.progress || 0, title: j.title || '',
     message: j.message || '', stage: j.stage || null, speedBytesPerSecond: j.speedBytesPerSecond ?? null,
@@ -521,6 +560,73 @@ app.put('/api/worker/jobs/:id/file', windowsWorkerApi, async (req, res) => {
   }
 });
 
+
+app.put('/api/import', privateApi, async (req, res) => {
+  let dir = null;
+  let temporary = null;
+  try {
+    const expectedBytes = Number(req.get('Content-Length'));
+    if (!Number.isSafeInteger(expectedBytes) || expectedBytes < 12) {
+      return res.status(400).json({error:'Choose a video file that is at least 12 bytes.'});
+    }
+    if (expectedBytes > MAX_BYTES) {
+      return res.status(413).json({error:'This video exceeds ViceClips’ 1 GB per-file limit.'});
+    }
+    const filename = cleanUploadFilename(req.get('X-ViceClips-Filename'));
+    const extension = path.extname(filename).slice(1).toLowerCase();
+    const type = UPLOAD_TYPES[extension];
+    if (!type) return res.status(415).json({error:'Choose an MP4, WebM or MKV video file.'});
+    const mime = String(req.get('X-ViceClips-File-Type') || '').toLowerCase().split(';')[0].trim();
+    if (mime && mime !== 'application/octet-stream' && !type.mime.includes(mime)) {
+      return res.status(415).json({error:'The selected file type does not match its .' + extension + ' extension.'});
+    }
+    const requestType = String(req.get('Content-Type') || '').toLowerCase().split(';')[0].trim();
+    if (requestType !== 'application/octet-stream') {
+      return res.status(415).json({error:'The video upload request had an unsupported content type.'});
+    }
+    const id = crypto.randomUUID();
+    dir = path.join(ROOT, id);
+    await fsp.mkdir(dir, {recursive:true});
+    const target = path.join(dir, 'source.' + extension);
+    temporary = target + '.' + crypto.randomUUID() + '.part';
+    let received = 0;
+    const limiter = new Transform({
+      transform(chunk, _encoding, callback) {
+        received += chunk.length;
+        if (received > MAX_BYTES || received > expectedBytes) return callback(new Error('The upload exceeded its declared size or the 1 GB file limit.'));
+        callback(null, chunk);
+      }
+    });
+    await pipeline(req, limiter, fs.createWriteStream(temporary, {flags:'wx'}));
+    const stat = await fsp.stat(temporary);
+    if (!stat.isFile() || stat.size !== expectedBytes || stat.size > MAX_BYTES) {
+      throw new Error('The uploaded file size did not match the selected video.');
+    }
+    if (!await hasSupportedVideoSignature(temporary, type.signature)) {
+      throw new Error('The file contents do not match a supported MP4, WebM or MKV video.');
+    }
+    await probeUploadedVideo(temporary);
+    await fsp.rename(temporary, target);
+    temporary = null;
+    const now = Date.now();
+    const job = {
+      id, dir, url:'Uploaded from this device', engine:'upload', sourceKind:'upload',
+      mode:'video', audioOnly:false, quality:'source', format:extension,
+      status:'completed', progress:100, title:filename, filename, filePath:target,
+      message:'Imported and ready to edit', stage:'Completed', createdAt:now, finishedAt:now
+    };
+    jobs.set(id, job);
+    res.status(201).json({id, status:'completed', filename, bytes:stat.size});
+  } catch (error) {
+    if (temporary) await fsp.rm(temporary, {force:true}).catch(() => {});
+    if (dir) await fsp.rm(dir, {recursive:true,force:true}).catch(() => {});
+    if (!res.headersSent && !res.destroyed) {
+      const status = /exceed|1 GB/i.test(error.message || '') ? 413 : 400;
+      res.status(status).json({error:error.message || 'The video could not be imported.'});
+    }
+  }
+});
+
 app.post('/api/download',privateApi,async(req,res) => {
   try {
     if (req.body.rightsConfirmed !== true) throw new Error('Confirm that you own this media or have permission to download and edit it.');
@@ -683,4 +789,5 @@ app.locals.clips = clips;
 app.locals.downloadTickets = downloadTickets;
 app.locals.windowsWorkers = windowsWorkers;
 app.locals.workerPairCodes = workerPairCodes;
+app.locals.maxUploadBytes = MAX_BYTES;
 module.exports = app;
