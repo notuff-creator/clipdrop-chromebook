@@ -50,6 +50,10 @@ The Render Blueprint currently uses the Free plan for an initial deployment test
 - The invite code is for a small, trusted shared workspace. Everyone using it shares the same server queue and temporary job storage; browser-side history stays on each person's own browser. It is not separate customer accounts and does not provide per-user permissions, quotas or billing. Never share the Render private access token.
 - Automated tests verify the downloader runtime, installed YouTube JavaScript support, extractor availability and app pipeline. They do not guarantee that a real URL will download: external platforms can still block the server or change their extraction requirements.
 
+## Browser-based YouTube token support
+
+The production container also installs the experimental WebPoClient PO-token provider (`yt-dlp-getpot-wpc` 1.1.2) and Chromium. It runs the service under Xvfb so the provider can open a real Chromium guest session and mint WebPO tokens without storing Google account cookies. BgUtils remains installed as a fallback. The provider may still fail when YouTube rejects the host before token issuance; the real MP4 smoke test is the acceptance check.
+
 ## YouTube extraction support
 
 The Docker image includes the yt-dlp-compatible BgUtils PO-token plugin (2.0.2) and its Deno-based token generation script. For YouTube requests, ViceClips tries the documented `mweb`, `tv`, and `web_safari` player clients and configures the local script provider. This may resolve a missing-attestation or some bot-check failures, but cannot guarantee access when YouTube enforces an IP-based sign-in restriction. The app never stores Google account cookies or credentials.
