@@ -13,6 +13,7 @@ const net = require('net');
 const crypto = require('crypto');
 const { QUALITY, buildYtDlpArgs, cleanError, createProgressParser, readFinalPath } = require('./grab-downloader');
 const { PIPED_INSTANCE_LIST_URL, PIPED_FALLBACK_BASES, parsePipedInstances, choosePipedMuxedStream, choosePipedSplitStreams, streamExtension, safeVideoFilename } = require('./piped-downloader');
+const { INVIDIOUS_INSTANCE_LIST_URL, INVIDIOUS_FALLBACK_BASES, parseInvidiousInstances, chooseInvidiousMuxedStream, chooseInvidiousSplitStreams } = require('./invidious-downloader');
 
 const app = express();
 const PORT = Number(process.env.PORT) || 10000;
@@ -328,6 +329,178 @@ async function muxPipedStreams(videoPath, audioPath, outputPath, format) {
   });
 }
 
+
+let invidiousInstancesCache = { expiresAt: 0, bases: [] };
+
+async function getInvidiousInstances() {
+  if (invidiousInstancesCache.expiresAt > Date.now() && invidiousInstancesCache.bases.length) {
+    return invidiousInstancesCache.bases.slice();
+  }
+  let dynamic = [];
+  try {
+    const response = await fetch(INVIDIOUS_INSTANCE_LIST_URL, {
+      headers: { 'User-Agent': 'ViceClips/1.2 (+Invidious public-instance directory)' },
+      signal: AbortSignal.timeout(7000),
+      redirect: 'follow'
+    });
+    if (response.ok) dynamic = parseInvidiousInstances(await response.text());
+  } catch (error) {
+    console.warn('[invidious-fallback] official instance-list refresh failed: ' + String(error.message || error).slice(0, 180));
+  }
+  const bases = [...new Set([...dynamic, ...INVIDIOUS_FALLBACK_BASES])].slice(0, 6);
+  invidiousInstancesCache = { expiresAt: Date.now() + 60 * 60 * 1000, bases };
+  return bases;
+}
+
+async function validateInvidiousMediaUrl(raw, instanceHost) {
+  let url;
+  try { url = new URL(raw); } catch { throw new Error('Invidious returned an invalid media URL.'); }
+  if (url.protocol !== 'https:' || url.username || url.password || url.port ||
+      url.hostname.toLowerCase() !== instanceHost.toLowerCase()) {
+    throw new Error('Invidious media URL did not use the selected instance proxy host.');
+  }
+  let addresses;
+  try { addresses = await dns.lookup(instanceHost, { all: true }); } catch { throw new Error('The Invidious media host could not be resolved.'); }
+  if (!addresses.length || addresses.some(item =>
+    (net.isIPv4(item.address) && privateIPv4(item.address)) ||
+    (net.isIPv6(item.address) && privateIPv6(item.address))
+  )) {
+    throw new Error('The Invidious media host resolved to a non-public address and was blocked.');
+  }
+  return url.toString();
+}
+
+async function downloadInvidiousStream(rawUrl, instanceHost, filePath, job, stage, baseProgress, progressSpan) {
+  let current = rawUrl;
+  let response = null;
+  for (let redirectCount = 0; redirectCount <= 3; redirectCount++) {
+    current = await validateInvidiousMediaUrl(current, instanceHost);
+    response = await fetch(current, {
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; ViceClips/1.2)', 'Accept': '*/*' },
+      signal: AbortSignal.timeout(15 * 60 * 1000),
+      redirect: 'manual'
+    });
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      const location = response.headers.get('location');
+      if (!location) throw new Error('Invidious returned an incomplete media redirect.');
+      current = new URL(location, current).toString();
+      continue;
+    }
+    if (!response.ok) throw new Error('Invidious media proxy returned HTTP ' + response.status + '.');
+    if (!response.body) throw new Error('Invidious media proxy returned an empty response.');
+    break;
+  }
+  if (!response || !response.ok || !response.body) throw new Error('Invidious returned too many media redirects.');
+  const declaredLength = Number(response.headers.get('content-length')) || 0;
+  if (declaredLength > MAX_BYTES) {
+    await response.body.cancel().catch(() => {});
+    throw new Error('The Invidious stream exceeds ViceClips’ 1 GB per-file limit.');
+  }
+  let received = 0;
+  const monitor = new Transform({
+    transform(chunk, encoding, callback) {
+      received += chunk.length;
+      if (received > MAX_BYTES) return callback(new Error('The Invidious stream exceeds ViceClips’ 1 GB per-file limit.'));
+      if (declaredLength > 0) {
+        job.progress = Math.min(94, Math.round(baseProgress + (received / declaredLength) * progressSpan));
+      } else {
+        job.progress = Math.min(90, baseProgress + Math.round(received / (1024 * 1024 * 12)));
+      }
+      job.stage = stage;
+      job.message = 'Downloading relayed stream (' + (received / 1048576).toFixed(1) + ' MB)';
+      callback(null, chunk);
+    }
+  });
+  await pipeline(Readable.fromWeb(response.body), monitor, fs.createWriteStream(filePath), { signal: AbortSignal.timeout(15 * 60 * 1000) });
+  const stat = await fsp.stat(filePath).catch(() => null);
+  if (!stat || !stat.isFile() || stat.size < 1 || stat.size > MAX_BYTES) {
+    throw new Error('Invidious did not produce a valid stream within ViceClips’ 1 GB limit.');
+  }
+  return stat;
+}
+
+async function resolveInvidiousYoutube(job, videoId) {
+  const instances = await getInvidiousInstances();
+  let lastError = 'No listed Invidious instance returned a usable stream.';
+  for (const base of instances) {
+    const instanceHost = new URL(base).hostname;
+    try {
+      const endpoint = base + '/api/v1/videos/' + encodeURIComponent(videoId) + '?local=1&region=CA';
+      const response = await fetch(endpoint, {
+        headers: { 'User-Agent': 'ViceClips/1.2', 'Accept': 'application/json' },
+        signal: AbortSignal.timeout(15000),
+        redirect: 'error'
+      });
+      if (!response.ok) throw new Error('Invidious API returned HTTP ' + response.status + '.');
+      const data = await response.json();
+      if (!data || data.error || (!Array.isArray(data.formatStreams) && !Array.isArray(data.adaptiveFormats))) {
+        throw new Error(String(data && data.error || 'Invidious returned no video formats.'));
+      }
+      const outputPath = path.join(job.dir, safeVideoFilename(data.title, videoId, job.format));
+      const muxed = chooseInvidiousMuxedStream(data, job);
+      if (muxed) {
+        const ext = String(muxed.container || 'mp4').toLowerCase();
+        const inputPath = ext === job.format
+          ? outputPath
+          : path.join(job.dir, 'invidious-muxed-' + videoId + '.' + ext);
+        job.stage = 'Invidious backup';
+        job.message = 'Resolved a local-proxy muxed stream from ' + instanceHost;
+        await downloadInvidiousStream(muxed.url, instanceHost, inputPath, job, 'Downloading Invidious relay', 8, 84);
+        if (inputPath !== outputPath) {
+          job.stage = 'Finalizing Invidious backup';
+          await new Promise((resolve, reject) => {
+            const args = ['-hide_banner', '-y', '-i', inputPath, '-c', 'copy'];
+            if (job.format === 'mp4') args.push('-movflags', '+faststart');
+            args.push(outputPath);
+            const child = spawn(process.env.FFMPEG_PATH || '/usr/bin/ffmpeg', args, { shell: false, stdio: ['ignore', 'ignore', 'pipe'] });
+            let tail = '';
+            child.stderr.on('data', chunk => { tail = (tail + chunk.toString('utf8')).slice(-1200); });
+            child.on('error', reject);
+            child.on('close', code => code === 0 ? resolve() : reject(new Error('FFmpeg could not remux the Invidious stream: ' + tail.trim().slice(-220))));
+          });
+          await fsp.rm(inputPath, { force: true }).catch(() => {});
+        }
+      } else {
+        const split = chooseInvidiousSplitStreams(data, job);
+        if (!split) throw new Error('Invidious returned no compatible muxed or adaptive streams for the chosen format.');
+        const videoExt = streamExtension({mimeType:split.video.type,format:split.video.container}, job.format);
+        const audioExt = streamExtension({mimeType:split.audio.type,format:split.audio.container}, job.format);
+        const videoPath = path.join(job.dir, 'invidious-video-' + videoId + '.' + videoExt);
+        const audioPath = path.join(job.dir, 'invidious-audio-' + videoId + '.' + audioExt);
+        try {
+          await downloadInvidiousStream(split.video.url, instanceHost, videoPath, job, 'Downloading Invidious video relay', 5, 48);
+          await downloadInvidiousStream(split.audio.url, instanceHost, audioPath, job, 'Downloading Invidious audio relay', 54, 35);
+          await muxPipedStreams(videoPath, audioPath, outputPath, job.format);
+        } finally {
+          await Promise.all([
+            fsp.rm(videoPath, {force:true}).catch(()=>{}),
+            fsp.rm(audioPath, {force:true}).catch(()=>{})
+          ]);
+        }
+      }
+      const stat = await fsp.stat(outputPath).catch(() => null);
+      if (!stat || !stat.isFile() || stat.size < 1 || stat.size > MAX_BYTES) {
+        throw new Error('Invidious fallback did not produce a valid video within ViceClips’ 1 GB limit.');
+      }
+      job.filePath = outputPath;
+      job.filename = path.basename(outputPath);
+      job.progress = 100;
+      job.stage = 'Completed';
+      job.message = 'Ready to download (Invidious relay)';
+      job.speedBytesPerSecond = null;
+      job.etaSeconds = null;
+      job.status = 'completed';
+      job.finishedAt = Date.now();
+      console.info('[invidious-fallback] completed via ' + instanceHost + ' (' + Math.round(stat.size / 1048576) + ' MB)');
+      return true;
+    } catch (error) {
+      lastError = String(error && error.message || error).slice(0, 260);
+      console.warn('[invidious-fallback] instance ' + instanceHost + ' failed: ' + lastError);
+    }
+  }
+  throw new Error('Invidious public-instance backup also failed: ' + lastError + '. No Google account cookies were used.');
+}
+
 async function resolvePipedYoutube(job, directError) {
   if (!job.allowPipedFallback || job.audioOnly || !isYouTubeUrl(job.url)) return false;
   const videoId = getYouTubeVideoId(job.url);
@@ -420,7 +593,13 @@ async function resolvePipedYoutube(job, directError) {
       await fsp.rm(path.join(job.dir, safeVideoFilename('piped-video', videoId, job.format)), { force: true }).catch(() => {});
     }
   }
-  throw new Error('YouTube rejected the direct server request. Piped backup also failed: ' + lastError + ' The backup sends this video ID to a public Piped instance; no Google account cookies are used.');
+  try {
+    job.stage = 'Invidious backup';
+    job.message = 'Piped instances were unavailable. Trying an Invidious local-proxy instance…';
+    return await resolveInvidiousYoutube(job, videoId);
+  } catch (invidiousError) {
+    throw new Error('YouTube rejected the direct server request. Piped backup failed: ' + lastError + '. Invidious backup failed: ' + String(invidiousError.message || invidiousError).slice(0, 260) + '. The opt-in backup sends the video ID to public relay operators; no Google account cookies are used.');
+  }
 }
 
 function startYtDlpJob(job) {
