@@ -51,8 +51,7 @@ function chooseInvidiousMuxedStream(data, job) {
   const streams = Array.isArray(data && data.formatStreams) ? data.formatStreams : [];
   const matches = streams.filter(stream =>
     stream && typeof stream.url === 'string' &&
-    invidiousFormatMatches(stream, job && job.format, true) &&
-    invidiousFormatMatches(stream, job && job.format, false)
+    invidiousFormatMatches(stream, job && job.format, true)
   );
   const quality = String((job && job.quality) || 'best');
   const limit = quality === 'best' ? Infinity : Number(quality);
