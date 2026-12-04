@@ -190,7 +190,7 @@ function readFinalPath(fileContents, jobDir) {
   const base = path.resolve(jobDir);
   const lines = String(fileContents || '').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   for (let index = lines.length - 1; index >= 0; index -= 1) {
-    const candidate = path.resolve(lines[index]);
+    const candidate = path.resolve(base, lines[index]);
     const relative = path.relative(base, candidate);
     if (relative && !relative.startsWith('..' + path.sep) && relative !== '..' && !path.isAbsolute(relative)) {
       return candidate;
