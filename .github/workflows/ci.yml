@@ -1,7 +1,7 @@
 name: ViceClips checks
 on:
   push:
-    branches: [main, viceclips-conversion]
+    branches: [main, viceclips-conversion, grab-downloader-integration]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -31,6 +31,7 @@ jobs:
             -p 127.0.0.1:10000:10000 \
             -e PORT=10000 \
             -e VICECLIPS_PRIVATE_ACCESS_TOKEN=ci-smoke-token-012345678901234567890123456789 \
+            -e VICECLIPS_GUEST_ACCESS_CODE=ci-guest-access-code-2026-only \
             viceclips-private:test
           cleanup() { docker logs viceclips-smoke || true; docker rm -f viceclips-smoke >/dev/null 2>&1 || true; }
           trap cleanup EXIT
@@ -61,3 +62,46 @@ jobs:
             -X POST http://127.0.0.1:10000/api/download \
             --data '{"url":"https://youtube.com/watch?v=example","rightsConfirmed":true}')
           test "$http_code" = "401"
+
+          # Exercise the actual YouTube download API using Blender Foundation's CC-BY Big Buck Bunny sample.
+          guest_code='ci-guest-access-code-2026-only'
+          login_status=$(curl --silent --show-error --output /tmp/viceclips-login.json --dump-header /tmp/viceclips-login.headers --write-out '%{http_code}' \
+            -H 'Content-Type: application/json' \
+            -X POST http://127.0.0.1:10000/api/session \
+            --data "{\"accessCode\":\"$guest_code\",\"remember\":false}")
+          test "$login_status" = "200"
+          session_cookie=$(node -e "const fs=require('fs'); const line=fs.readFileSync('/tmp/viceclips-login.headers','utf8').split(/\\r?\\n/).find(x=>/^set-cookie: viceclips_session=/i.test(x)); if(!line) process.exit(1); process.stdout.write(line.slice(line.indexOf(':')+1).trim().split(';')[0])")
+          test -n "$session_cookie"
+          download_status=$(curl --silent --show-error --output /tmp/viceclips-youtube-job.json --write-out '%{http_code}' \
+            -H "Cookie: $session_cookie" -H 'Content-Type: application/json' \
+            -X POST http://127.0.0.1:10000/api/download \
+            --data '{"url":"https://www.youtube.com/watch?v=YE7VzlLtp-4","rightsConfirmed":true,"mode":"video","quality":"360","format":"mp4","embedThumbnail":false,"embedMetadata":false}')
+          test "$download_status" = "202"
+          job_id=$(node -e "const d=require('/tmp/viceclips-youtube-job.json'); if(!d.id) process.exit(1); process.stdout.write(d.id)")
+          completed=0
+          for attempt in $(seq 1 120); do
+            curl --silent --show-error --fail -H "Cookie: $session_cookie" \
+              "http://127.0.0.1:10000/api/status/$job_id" --output /tmp/viceclips-youtube-state.json
+            job_state=$(node -e "const d=require('/tmp/viceclips-youtube-state.json'); process.stdout.write(d.status||'unknown')")
+            if [ "$job_state" = "completed" ]; then
+              completed=1
+              break
+            fi
+            if [ "$job_state" = "failed" ]; then
+              node -e "const d=require('/tmp/viceclips-youtube-state.json'); console.error(d.error||'YouTube download failed')"
+              exit 1
+            fi
+            sleep 2
+          done
+          test "$completed" = "1"
+          curl --silent --show-error --fail -H "Cookie: $session_cookie" \
+            -X POST "http://127.0.0.1:10000/api/file-ticket/$job_id" --output /tmp/viceclips-youtube-ticket.json
+          file_url=$(node -e "const d=require('/tmp/viceclips-youtube-ticket.json'); if(!d.url) process.exit(1); process.stdout.write(d.url)")
+          curl --silent --show-error --fail "http://127.0.0.1:10000$file_url" --output /tmp/viceclips-youtube-test.mp4
+          test -s /tmp/viceclips-youtube-test.mp4
+          docker cp /tmp/viceclips-youtube-test.mp4 viceclips-smoke:/tmp/viceclips-youtube-test.mp4
+          probe=$(docker exec viceclips-smoke ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height -of json /tmp/viceclips-youtube-test.mp4)
+          printf '%s' "$probe" | grep -q '"codec_name"'
+          printf '%s' "$probe" | grep -q '"width"'
+          printf '%s' "$probe" | grep -q '"height"'
+          echo "YouTube end-to-end download, file retrieval, and FFprobe verification passed."

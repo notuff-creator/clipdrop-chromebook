@@ -446,10 +446,26 @@ body{
   .top-create{font-size:10px;padding:8px}
 }
 
+
+/* Invite-only front door. Keep the three-panel creator studio as the primary app. */
+.app.is-locked{visibility:hidden;pointer-events:none}
+.access-gate{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:22px;background:radial-gradient(ellipse at 50% 0%,rgba(132,141,164,.18),transparent 48%),rgba(7,9,13,.94);backdrop-filter:blur(24px) saturate(115%);-webkit-backdrop-filter:blur(24px) saturate(115%)}
+.access-gate[hidden]{display:none!important}
+.access-card{width:min(100%,430px);padding:clamp(24px,5vw,36px);border:1px solid rgba(255,255,255,.16);border-radius:26px;background:linear-gradient(145deg,rgba(44,48,59,.92),rgba(22,24,31,.96));box-shadow:0 28px 90px rgba(0,0,0,.62),inset 0 1px 0 rgba(255,255,255,.13)}
+.access-brand{display:flex;align-items:center;gap:11px;margin-bottom:35px;font-size:16px;font-weight:850;letter-spacing:1.2px}
+.access-brand img{width:36px;height:36px;padding:5px;border-radius:11px;background:linear-gradient(145deg,#f3f4f7,#aeb5c3)}
+.access-brand span{color:#aeb4c2;font-weight:550}
+.access-card h1{margin:8px 0 10px;font-size:clamp(29px,6vw,38px);line-height:1.06;letter-spacing:-1.6px}
+.access-card>p{margin:0 0 24px;color:#aab0bd;line-height:1.7;font-size:13px}
+.access-card .field{margin:0 0 14px}
+.access-card .btn{width:100%;margin-top:8px}
+.access-card .access-foot{margin:16px 0 0;text-align:center;color:#9299a8;font-size:11px}
+@media(prefers-reduced-transparency:reduce){.access-gate{backdrop-filter:none;-webkit-backdrop-filter:none;background:#0d0f14}}
+
 </style>
 </head>
 <body>
-<div class="app">
+<div class="app is-locked" id="appRoot" aria-hidden="true">
 <aside class="sidebar">
   <div class="brand"><img src="/icons/viceclips.svg" alt=""><span class="word">VICE<span>CLIPS</span></span></div>
   <div class="nav-label">WORKSPACE</div>
@@ -457,12 +473,11 @@ body{
     <button data-view="home"><span class="nav-icon">⌂</span><span class="nav-text">Dashboard</span></button>
     <button class="active" data-view="studio"><span class="nav-icon">▣</span><span class="nav-text">Clip Studio</span></button>
     <button data-view="projects"><span class="nav-icon">▤</span><span class="nav-text">Projects</span></button>
-    <button data-view="settings"><span class="nav-icon">⚙</span><span class="nav-text">Settings</span></button>
   </nav>
-  <div class="side-bottom"><div class="server-pill"><b><span class="dot" id="serverDot"></span>Private workspace</b><span id="serverState">Backend not connected</span></div></div>
+  <div class="side-bottom"><div class="server-pill"><b><span class="dot" id="serverDot"></span>Private workspace</b><span id="serverState">Workspace locked</span></div></div>
 </aside>
 <main class="main">
-  <header class="topbar"><div class="crumb">PRIVATE WORKSPACE <span class="muted">/</span> <span id="crumb">Clip Studio</span></div><div class="top-actions"><span class="server-tag" id="topServer">Backend disconnected</span><button class="btn secondary top-create" data-go="import">＋ New import</button><button class="icon-btn" data-go="settings" title="Settings">⚙</button></div></header>
+  <header class="topbar"><div class="crumb">CREATOR WORKSPACE <span class="muted">/</span> <span id="crumb">Clip Studio</span></div><div class="top-actions"><span class="server-tag" id="topServer">Workspace locked</span><button class="btn secondary top-create" data-go="import">＋ New import</button></div></header>
 
   <section class="view" id="view-home">
     <div class="hero"><div><div class="eyebrow">CREATOR WORKSPACE</div><h1>Make every moment<br>worth sharing.</h1><p>Import your footage, shape the standout moments, and export vertical clips from one clean workspace.</p></div><div class="hero-mark">
@@ -491,7 +506,7 @@ body{
   <section class="view active" id="view-studio">
     <div class="studio-heading">
       <div><div class="eyebrow">VICECLIPS CREATOR STUDIO</div><h1>Clip Studio</h1><p>Bring in a source, review the footage, set your in and out points, then render a vertical MP4.</p></div>
-      <div class="studio-heading-meta"><span class="studio-chip"><i></i> PRIVATE WORKSPACE</span><span class="studio-chip">MANUAL EDIT · 9:16</span></div>
+      <div class="studio-heading-meta"><span class="studio-chip"><i></i> CREATOR STUDIO</span><span class="studio-chip">MANUAL EDIT · 9:16</span></div>
     </div>
 
     <div class="studio-workspace">
@@ -500,9 +515,9 @@ body{
         <div class="field"><label for="mediaUrl">VIDEO URL</label><input id="mediaUrl" class="input" placeholder="Paste a supported public video URL" autocomplete="url" spellcheck="false"></div>
         <div class="quality-grid">
           <div class="field"><label for="mode">MEDIA TYPE</label><select id="mode"><option value="video">Video</option><option value="audio">Audio only</option></select></div>
-          <div class="field"><label for="quality">QUALITY</label><select id="quality"><option value="best">Best available</option><option value="1080">Up to 1080p</option><option value="720">Up to 720p</option><option value="480">Up to 480p</option><option value="360">Up to 360p</option></select></div>
+          <div class="field"><label for="quality">QUALITY</label><select id="quality"><option value="best">Best available</option><option value="2160">Up to 4K</option><option value="1440">Up to 1440p</option><option value="1080">Up to 1080p</option><option value="720">Up to 720p</option><option value="480">Up to 480p</option><option value="360">Up to 360p</option></select></div>
           <div class="field"><label for="videoFormat">VIDEO FORMAT</label><select id="videoFormat"><option>mp4</option><option>webm</option><option>mkv</option></select></div>
-          <div class="field"><label for="audioFormat">AUDIO FORMAT</label><select id="audioFormat"><option>mp3</option><option>m4a</option><option>opus</option><option>flac</option><option>wav</option></select></div>
+          <div class="field"><label for="audioFormat">AUDIO FORMAT</label><select id="audioFormat"><option>mp3</option><option>m4a</option><option>opus</option><option>flac</option><option>wav</option></select></div><div class="field" id="audioQualityField" style="display:none"><label for="audioQuality">AUDIO QUALITY</label><select id="audioQuality"><option value="best">Best available</option><option value="320">320 kbps</option><option value="192">192 kbps</option><option value="128">128 kbps</option></select></div>
         </div>
         <label class="check"><input type="checkbox" id="rights"><span>I own this media or have the rights and platform permission needed to download and edit it.</span></label>
         <div class="actions source-actions"><button class="btn" id="addQueue">Add to queue</button><button class="btn secondary" id="startQueue">Start queue</button></div>
@@ -568,23 +583,33 @@ body{
     <section class="card"><div class="card-head"><h2>Recent items</h2><button class="btn ghost" id="clearHistory">Clear history</button></div><div class="list" id="projectList"><div class="empty">No projects yet.</div></div></section>
   </section>
 
-  <section class="view" id="view-settings">
-    <div class="hero"><div><div class="eyebrow">WORKSPACE SETTINGS</div><h1>Connect your server.</h1><p>Your Chromebook talks to the private Linux backend. Keep the access token private.</p></div></div>
-    <section class="card"><div class="card-head"><h2>Private backend</h2><span class="badge" id="connectionBadge">Not connected</span></div><div class="field"><label for="serverToken">PRIVATE SERVER ACCESS TOKEN</label><input class="input" id="serverToken" type="password" autocomplete="off" placeholder="Paste the token from Render environment settings"></div><div class="actions"><button class="btn" id="saveToken">Connect &amp; save for this tab</button><button class="btn secondary" id="forgetToken">Disconnect</button></div><p class="small muted">The token is kept in this tab's session storage. Do not paste it into GitHub, source files, or screenshots.</p></section>
-  </section>
+
 </main></div>
+<div class="access-gate" id="accessGate" role="dialog" aria-modal="true" aria-labelledby="accessTitle">
+  <form class="access-card" id="accessForm">
+    <div class="access-brand"><img src="/icons/viceclips.svg" alt=""><div>VICECLIPS <span>CREATOR STUDIO</span></div></div>
+    <div class="eyebrow">INVITE-ONLY WORKSPACE</div>
+    <h1 id="accessTitle">Good to see you.</h1>
+    <p>Enter the workspace invite code shared by the owner. Your access stays on this browser for up to 30 days.</p>
+    <div class="field"><label for="accessCode">WORKSPACE INVITE CODE</label><input class="input" id="accessCode" type="password" autocomplete="current-password" minlength="12" required placeholder="Enter your invite code"></div>
+    <label class="check"><input type="checkbox" id="rememberAccess" checked><span>Remember this device for 30 days</span></label>
+    <button class="btn" id="accessSubmit" type="submit">Open ViceClips <span aria-hidden="true">→</span></button>
+    <p class="access-foot" id="accessMessage" role="status" aria-live="polite">Your invite code is separate from the Render server key.</p>
+  </form>
+</div>
 <div class="toast" id="toast"></div>
 <script>
 (function(){
 'use strict';
 const $=id=>document.getElementById(id);
-const views=['home','studio','projects','settings'];
+const views=['home','studio','projects'];
 const queue=JSON.parse(localStorage.getItem('vc-queue')||'[]');
 const history=JSON.parse(localStorage.getItem('vc-history')||'[]');
 const sources=JSON.parse(localStorage.getItem('vc-sources')||'[]');
 let queueBusy=false;
-function token(){return sessionStorage.getItem('viceclips-token')||'';}
-function headers(){return {'Content-Type':'application/json','X-ViceClips-Private-Token':token()};}
+let backendAuthenticated=false;
+function legacyToken(){return sessionStorage.getItem('viceclips-token')||'';}
+function headers(){return {'Content-Type':'application/json'};}
 function save(){localStorage.setItem('vc-queue',JSON.stringify(queue));localStorage.setItem('vc-history',JSON.stringify(history.slice(0,100)));localStorage.setItem('vc-sources',JSON.stringify(sources.slice(0,30)));render();}
 function notify(msg){$('toast').textContent=msg;$('toast').classList.add('show');setTimeout(()=>$('toast').classList.remove('show'),2800);}
 function go(view){
@@ -602,12 +627,72 @@ function go(view){
 }
 document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.view)));
 document.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.go)));
-async function api(path,body,method){const response=await fetch(path,{method:method||'POST',headers:headers(),body:body===undefined?undefined:JSON.stringify(body)});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||('Request failed ('+response.status+')'));return data;}
-function setServer(ok,label){$('serverDot').style.background=ok?'#7dd3a6':'#9b7280';$('serverState').textContent=label;$('topServer').textContent=ok?'Backend connected':'Backend disconnected';$('connectionBadge').textContent=ok?'Connected':'Not connected';}
-async function health(){try{const d=await fetch('/api/health').then(r=>r.json());setServer(!!d.privateApiConfigured,d.privateApiConfigured?'Server ready — token required':'Server deployed — add token');}catch(_){setServer(false,'Backend not reachable');}}
-$('saveToken').addEventListener('click',async()=>{const t=$('serverToken').value.trim();if(t.length<32)return notify('That token looks too short.');sessionStorage.setItem('viceclips-token',t);try{await api('/api/config',undefined,'GET');notify('Private server connected.');health();if($('clipSource').value)loadSourcePreview($('clipSource').value);}catch(e){sessionStorage.removeItem('viceclips-token');notify(e.message);}});
-$('forgetToken').addEventListener('click',()=>{sessionStorage.removeItem('viceclips-token');$('serverToken').value='';setServer(false,'Disconnected');notify('Server token removed from this tab.');});
-function addQueue(){const url=$('mediaUrl').value.trim();if(!url)return notify('Paste a source URL first.');if(!$('rights').checked)return notify('Confirm your rights before adding a download.');if(queue.length>=30)return notify('Queue is full (30 items).');queue.push({id:crypto.randomUUID(),url,mode:$('mode').value,quality:$('quality').value,format:$('mode').value==='audio'?$('audioFormat').value:$('videoFormat').value,rightsConfirmed:true,status:'queued',progress:0,added:Date.now()});$('mediaUrl').value='';save();notify('Added to the download queue.');}
+async function api(path,body,method){const response=await fetch(path,{method:method||'POST',headers:headers(),credentials:'same-origin',body:body===undefined?undefined:JSON.stringify(body)});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||('Request failed ('+response.status+')'));return data;}
+function setServer(ok,label){$('serverDot').style.background=ok?'#d7dbe4':'#9b7280';$('serverState').textContent=label;$('topServer').textContent=ok?'Workspace ready':'Workspace locked';}
+function unlockApp(){
+ backendAuthenticated=true;
+ $('appRoot').classList.remove('is-locked');
+ $('appRoot').setAttribute('aria-hidden','false');
+ $('accessGate').hidden=true;
+}
+function lockApp(message){
+ backendAuthenticated=false;
+ $('appRoot').classList.add('is-locked');
+ $('appRoot').setAttribute('aria-hidden','true');
+ $('accessGate').hidden=false;
+ $('accessMessage').textContent=message||'Enter the workspace invite code to continue.';
+}
+async function restoreSession(){
+ try{
+  const response=await fetch('/api/session',{credentials:'same-origin'});
+  const session=await response.json().catch(()=>({}));
+  if(response.ok&&session.authenticated){
+   sessionStorage.removeItem('viceclips-token');
+   unlockApp();
+   setServer(true,session.remembered?'Access saved on this device':'Access active for this session');
+   return;
+  }
+  const previousKey=legacyToken();
+  if(previousKey){
+   const migrated=await fetch('/api/session',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({token:previousKey,remember:true})});
+   const result=await migrated.json().catch(()=>({}));
+   if(!migrated.ok)throw new Error(result.error||'The saved session could not be restored.');
+   sessionStorage.removeItem('viceclips-token');
+   unlockApp();
+   setServer(true,'Access saved on this device');
+   notify('Your previous connection is now saved securely on this device.');
+   return;
+  }
+  lockApp('Enter the workspace invite code shared by the owner.');
+  setServer(false,'Waiting for invite code');
+ }catch(error){
+  lockApp(error.message||'Could not reach the ViceClips server. Refresh and try again.');
+  setServer(false,'Server unavailable');
+ }
+}
+$('accessForm').addEventListener('submit',async event=>{
+ event.preventDefault();
+ const code=$('accessCode').value.trim();
+ if(code.length<12){$('accessMessage').textContent='Use the invite code shared by the workspace owner.';return;}
+ const button=$('accessSubmit');button.disabled=true;button.textContent='Checking code…';
+ try{
+  const response=await fetch('/api/session',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({accessCode:code,remember:$('rememberAccess').checked})});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(data.error||'Could not open the workspace.');
+  sessionStorage.removeItem('viceclips-token');
+  $('accessCode').value='';
+  unlockApp();
+  setServer(true,data.remembered?'Access saved on this device':'Access active for this session');
+  notify(data.remembered?'Welcome to ViceClips. This device is remembered for 30 days.':'Welcome to ViceClips.');
+  if($('clipSource').value)loadSourcePreview($('clipSource').value);
+ }catch(error){
+  $('accessMessage').textContent=error.message||'That invite code could not be verified.';
+  $('accessCode').focus();
+ }finally{
+  button.disabled=false;button.innerHTML='Open ViceClips <span aria-hidden="true">→</span>';
+ }
+});
+function addQueue(){const url=$('mediaUrl').value.trim();if(!url)return notify('Paste a source URL first.');if(!$('rights').checked)return notify('Confirm your rights before adding a download.');if(queue.length>=30)return notify('Queue is full (30 items).');queue.push({id:crypto.randomUUID(),url,mode:$('mode').value,quality:$('quality').value,audioQuality:$('audioQuality').value,format:$('mode').value==='audio'?$('audioFormat').value:$('videoFormat').value,rightsConfirmed:true,status:'queued',progress:0,added:Date.now()});$('mediaUrl').value='';save();notify('Added to the download queue.');}
 $('addQueue').addEventListener('click',addQueue);$('startQueue').addEventListener('click',processQueue);
 function delay(ms){return new Promise(resolve=>setTimeout(resolve,ms));}
 function addCompletedSource(item){
@@ -622,14 +707,14 @@ async function processItem(item){
  if(item.status==='starting'&&!item.jobId)item.status='queued';
  if(item.status==='queued'){
   item.status='starting';item.error='';save();
-  const started=await api('/api/download',{url:item.url,mode:item.mode,quality:item.quality,format:item.format,rightsConfirmed:item.rightsConfirmed});
+  const started=await api('/api/download',{url:item.url,mode:item.mode,quality:item.quality,audioQuality:item.audioQuality||'best',format:item.format,rightsConfirmed:item.rightsConfirmed});
   item.jobId=started.id;item.status='downloading';save();
  }
  if(!item.jobId)throw new Error('This queue item has no active server job. Retry it.');
  item.status='downloading';save();
  while(true){
   const state=await api('/api/status/'+encodeURIComponent(item.jobId),undefined,'GET');
-  item.progress=Number(state.progress)||0;item.message=state.message||'';
+  item.progress=Number(state.progress)||0;const details=[state.stage||state.message||''];const speed=Number(state.speedBytesPerSecond)||0;const eta=state.etaSeconds===null||state.etaSeconds===undefined?NaN:Number(state.etaSeconds);if(speed>0)details.push((speed/1048576).toFixed(1)+' MB/s');if(Number.isFinite(eta)&&eta>=0)details.push(Math.ceil(eta)+'s left');item.message=details.filter(Boolean).join(' · ');
   if(state.status==='completed'){
    item.status='completed';item.progress=100;item.filename=state.filename||'download';
    addCompletedSource(item);save();return;
@@ -646,7 +731,7 @@ async function processItem(item){
 }
 async function processQueue(){
  if(queueBusy)return;
- if(!token())return notify('Connect your private backend token in Settings.');
+ if(!backendAuthenticated)return notify('Enter the workspace invite code to continue.');
  queueBusy=true;
  try{
   const pending=queue.filter(item=>['queued','starting','downloading'].includes(item.status));
@@ -722,7 +807,7 @@ async function loadSourcePreview(sourceId){
  }
 }
 $('renderClip').addEventListener('click',async()=>{
- if(!token())return notify('Connect the private server first.');
+ if(!backendAuthenticated)return notify('Enter the workspace invite code to continue.');
  const sourceId=$('clipSource').value;
  if(!sourceId)return notify('Choose a completed video source.');
  const start=Number($('clipStart').value),end=Number($('clipEnd').value);
@@ -776,7 +861,7 @@ function paintQueue(){
 function paintHistory(){[$('recentList'),$('projectList')].forEach(root=>{root.innerHTML='';if(!history.length){root.innerHTML='<div class="empty">No projects yet.</div>';return;}history.slice(0,12).forEach(x=>{const el=document.createElement('div');el.className='item';el.innerHTML='<div class="thumb">▣</div><div class="item-main"><div class="item-title"></div><div class="item-meta"></div></div><span class="badge"></span>';el.querySelector('.item-title').textContent=x.title;el.querySelector('.item-meta').textContent=x.type+' · '+new Date(x.created).toLocaleString();el.querySelector('.badge').textContent=x.status;root.appendChild(el);});});}
 function render(){paintQueue();paintHistory();$('statSources').textContent=sources.length;$('statClips').textContent=history.filter(x=>x.type==='clip'&&x.status==='completed').length;$('statQueue').textContent=queue.filter(x=>x.status==='queued'||x.status==='downloading'||x.status==='starting').length;refreshSources();updateTimeline();}
 $('clearHistory').addEventListener('click',()=>{history.length=0;save();});
-$('mode').addEventListener('change',()=>{$('quality').disabled=$('mode').value==='audio';$('videoFormat').disabled=$('mode').value==='audio';$('audioFormat').disabled=$('mode').value!=='audio';});
+function syncModeOptions(){const audio=$('mode').value==='audio';$('quality').disabled=audio;$('videoFormat').disabled=audio;$('audioFormat').disabled=!audio;$('audioQualityField').style.display=audio?'block':'none';} $('mode').addEventListener('change',syncModeOptions);syncModeOptions();
 
 function formatTime(seconds){
  seconds=Math.max(0,Math.floor(Number(seconds)||0));
@@ -834,8 +919,9 @@ $('togglePlayback').addEventListener('click',()=>{
  else video.pause();
 });
 
-health();render();
-if($('clipSource').value)loadSourcePreview($('clipSource').value);
+render();restoreSession().then(()=>{
+ if(backendAuthenticated&&$('clipSource').value)loadSourcePreview($('clipSource').value);
+});
 })();
 </script>
 </body></html>

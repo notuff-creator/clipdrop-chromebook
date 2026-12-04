@@ -9,6 +9,8 @@ const { once } = require('node:events');
 const root = path.join(__dirname, '..');
 const TOKEN = 'viceclips-test-token-0123456789abcdef0123456789abcdef';
 process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN = TOKEN;
+const DEMO_GUEST_CODE = 'test-only-guest-code';
+process.env.VICECLIPS_GUEST_ACCESS_CODE = DEMO_GUEST_CODE;
 const app = require('../server');
 let server;
 let base;
@@ -61,6 +63,83 @@ test('download endpoints reject requests without the private token', async () =>
     body: JSON.stringify({url:'https://youtube.com/watch?v=abc',rightsConfirmed:true})
   });
   assert.equal(response.status, 401);
+});
+
+test('Render key creates a secure remembered device session and can be revoked', async () => {
+  const before = await call('/api/session');
+  assert.equal(before.status, 200);
+  assert.equal((await before.json()).authenticated, false);
+
+  const rejected = await call('/api/session', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({token: 'not-the-render-key', remember: true})
+  });
+  assert.equal(rejected.status, 401);
+  assert.equal(rejected.headers.get('set-cookie'), null);
+
+  const login = await call('/api/session', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({token: TOKEN, remember: true})
+  });
+  assert.equal(login.status, 200);
+  const loginData = await login.json();
+  assert.equal(loginData.authenticated, true);
+  assert.equal(loginData.remembered, true);
+  assert.ok(loginData.expiresAt > Date.now());
+  const setCookie = login.headers.get('set-cookie') || '';
+  assert.match(setCookie, /viceclips_session=/);
+  assert.match(setCookie, /HttpOnly/i);
+  assert.match(setCookie, /Secure/i);
+  assert.match(setCookie, /SameSite=Strict/i);
+  assert.match(setCookie, /Max-Age=2592000/);
+  const cookie = setCookie.split(';')[0];
+
+  const restored = await call('/api/session', {headers: {Cookie: cookie}});
+  assert.equal(restored.status, 200);
+  const restoredData = await restored.json();
+  assert.equal(restoredData.authenticated, true);
+  assert.equal(restoredData.remembered, true);
+
+  const protectedConfig = await call('/api/config', {headers: {Cookie: cookie}});
+  assert.equal(protectedConfig.status, 200);
+  const protectedRoute = await call('/api/status/no-such-job', {headers: {Cookie: cookie}});
+  assert.equal(protectedRoute.status, 404);
+
+  const disconnected = await call('/api/session', {method: 'DELETE', headers: {Cookie: cookie}});
+  assert.equal(disconnected.status, 204);
+  assert.match(disconnected.headers.get('set-cookie') || '', /Max-Age=0/);
+
+  const deniedAfterLogout = await call('/api/config');
+  assert.equal(deniedAfterLogout.status, 401);
+});
+
+
+test('a friend can open the workspace with the separate invite code', async () => {
+  const rejected = await call('/api/session', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({accessCode: 'invalid-demo-code', remember: true})
+  });
+  assert.equal(rejected.status, 401);
+  assert.equal(rejected.headers.get('set-cookie'), null);
+
+  const login = await call('/api/session', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({accessCode: DEMO_GUEST_CODE, remember: true})
+  });
+  assert.equal(login.status, 200);
+  const data = await login.json();
+  assert.equal(data.authenticated, true);
+  assert.equal(data.remembered, true);
+  const cookie = (login.headers.get('set-cookie') || '').split(';')[0];
+  assert.match(login.headers.get('set-cookie') || '', /HttpOnly/i);
+  assert.match(login.headers.get('set-cookie') || '', /Secure/i);
+  assert.match(login.headers.get('set-cookie') || '', /SameSite=Strict/i);
+  const protectedConfig = await call('/api/config', {headers: {Cookie: cookie}});
+  assert.equal(protectedConfig.status, 200);
 });
 
 test('download endpoint requires explicit rights confirmation', async () => {
@@ -138,6 +217,8 @@ test('Clip Studio renders the glass three-panel editing workspace', async () => 
   const html = await response.text();
   assert.equal(response.status, 200);
   assert.match(html, /class="studio-workspace"/);
+  assert.match(html, /id="accessForm"/);
+  assert.doesNotMatch(html, /id="view-settings"|id="serverToken"|data-view="settings"/);
   assert.match(html, /class="glass-panel source-panel"/);
   assert.match(html, /class="glass-panel preview-panel"/);
   assert.match(html, /class="glass-panel details-panel"/);
