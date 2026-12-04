@@ -5,7 +5,7 @@
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$DefaultServerUrl = 'https://viceclips-private-chromebook-1i9x.onrender.com'
+$DefaultServerUrl = 'https://viceclips-web-production.up.railway.app'
 $AppDir = Join-Path $env:LOCALAPPDATA 'ViceClips\WindowsWorker'
 $BinDir = Join-Path $AppDir 'bin'
 $JobsDir = Join-Path $AppDir 'jobs'
@@ -281,15 +281,17 @@ try {
     if ([Environment]::Is64BitOperatingSystem -ne $true) { throw 'This helper requires 64-bit Windows.' }
     New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
 
-    $script:ServerUrl = $DefaultServerUrl
+    # The downloaded helper is configured by the ViceClips website that served it.
+    # Do not silently reuse a saved URL from a previous host; the worker must pair
+    # with the same backend that issued the one-time pairing code.
+    $script:ServerUrl = $DefaultServerUrl.TrimEnd('/')
     if (Test-Path -LiteralPath $ConfigPath) {
         try {
             $saved = Get-Content -LiteralPath $ConfigPath -Raw | ConvertFrom-Json
-            if ($saved.serverUrl) { $script:ServerUrl = [string]$saved.serverUrl }
+            if ($saved.serverUrl -and ([string]$saved.serverUrl).TrimEnd('/') -ne $script:ServerUrl) {
+                Write-Status ('Switching this helper from ' + [string]$saved.serverUrl + ' to ' + $script:ServerUrl + '. A new pairing code will be required.')
+            }
         } catch { }
-    } else {
-        $entered = Read-Host ('ViceClips website URL (press Enter for ' + $DefaultServerUrl + ')')
-        if ($entered.Trim()) { $script:ServerUrl = $entered.Trim().TrimEnd('/') }
     }
 
     Connect-Worker
