@@ -31,6 +31,7 @@ jobs:
             -p 127.0.0.1:10000:10000 \
             -e PORT=10000 \
             -e VICECLIPS_PRIVATE_ACCESS_TOKEN=ci-smoke-token-012345678901234567890123456789 \
+            -e VICECLIPS_GUEST_ACCESS_CODE=ci-guest-access-code-2026-only \
             viceclips-private:test
           cleanup() { docker logs viceclips-smoke || true; docker rm -f viceclips-smoke >/dev/null 2>&1 || true; }
           trap cleanup EXIT
@@ -69,7 +70,7 @@ jobs:
             -X POST http://127.0.0.1:10000/api/session \
             --data "{\"accessCode\":\"$guest_code\",\"remember\":false}")
           test "$login_status" = "200"
-          session_cookie=$(awk 'BEGIN { IGNORECASE=1 } /^set-cookie: viceclips_session=/ { sub(/^[^:]*:[[:space:]]*/, ""); split($0, parts, ";"); print parts[1]; exit }' /tmp/viceclips-login.headers)
+          session_cookie=$(node -e "const fs=require('fs'); const line=fs.readFileSync('/tmp/viceclips-login.headers','utf8').split(/\\r?\\n/).find(x=>/^set-cookie: viceclips_session=/i.test(x)); if(!line) process.exit(1); process.stdout.write(line.slice(line.indexOf(':')+1).trim().split(';')[0])")
           test -n "$session_cookie"
           download_status=$(curl --silent --show-error --output /tmp/viceclips-youtube-job.json --write-out '%{http_code}' \
             -H "Cookie: $session_cookie" -H 'Content-Type: application/json' \
