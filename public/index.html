@@ -892,7 +892,6 @@ $('togglePlayback').addEventListener('click',()=>{
 health();render();restoreSession().then(()=>{
  if(backendAuthenticated&&$('clipSource').value)loadSourcePreview($('clipSource').value);
 });
-if($('clipSource').value)loadSourcePreview($('clipSource').value);
 })();
 </script>
 </body></html>
