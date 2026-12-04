@@ -16,6 +16,20 @@ jobs:
       - run: npm install --ignore-scripts
       - run: npm run check
       - run: npm test
+  windows-helper-parse:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse Windows helper script
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'public/Start-ViceClips-Worker.ps1'), [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | Format-List
+            exit 1
+          }
   docker-build:
     runs-on: ubuntu-latest
     needs: node-tests

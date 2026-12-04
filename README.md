@@ -15,7 +15,22 @@ The ClipDrop Chromebook project has been repurposed as ViceClips. This repositor
 
 ## Architecture
 
-The Chromebook runs the website. The Render Docker service performs all media extraction with yt-dlp and uses FFmpeg for stream merging and vertical rendering. Deno and yt-dlp-ejs are installed alongside yt-dlp to support YouTube's JavaScript challenge workflow. No Chromebook terminal, Linux mode, Node.js, .NET, yt-dlp or FFmpeg installation is required on the Chromebook.
+The website and authenticated queue run on Render. By default, Render can perform downloads itself. For a download from a Windows network, an optional Windows helper polls the website over HTTPS, runs yt-dlp locally, and uploads the finished media back to the same job. The helper makes outbound HTTPS requests only; it does not open a listening port or expose the PC to inbound connections. The ChromeOS website still needs no terminal or local software.
+
+
+## Optional Windows download helper
+
+Use this when YouTube or another source blocks the Render server's network:
+
+1. Open ViceClips on your Windows 10/11 64-bit PC and sign in.
+2. In Clip Studio, select **My Windows PC** under **Download engine**, then choose **Connect Windows PC**.
+3. Download the PowerShell helper shown in the pairing panel. The one-time code expires after five minutes.
+4. Open PowerShell in the folder where the script was downloaded and run:
+   `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\Start-ViceClips-Worker.ps1`
+5. Enter the one-time pairing code. The helper downloads the official yt-dlp and Deno Windows executables plus an FFmpeg essentials build, stores them under your user profile, and starts polling for jobs.
+6. Keep the helper window open while using the Windows PC engine. Completed files are uploaded to the ViceClips workspace and appear in the normal queue and Clip Studio.
+
+The helper stores its worker token encrypted for the current Windows account using Windows DPAPI. It never receives the Render private access token and does not ask for Google cookies or account passwords. The helper is optional; selecting **ViceClips cloud server** keeps downloads on Render. A different local network may help when the cloud IP is blocked, but it cannot guarantee access if the source also blocks the Windows connection or requires sign-in. Use only media you own or are authorized to download and process. Uploading large files back to Render also uses your upload bandwidth and the workspace's temporary storage.
 
 ## Deploy
 
