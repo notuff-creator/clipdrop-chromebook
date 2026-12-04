@@ -56,7 +56,7 @@ jobs:
           docker exec viceclips-smoke /opt/viceclips-venv/bin/python -c 'import yt_dlp_plugins.extractor.getpot_bgutil as p; assert p.__version__ == "2.0.2"'
           docker exec viceclips-smoke /opt/viceclips-venv/bin/python -c 'import yt_dlp_plugins.extractor.getpot_wpc as p; assert p.__version__ == "1.1.2"'
           docker exec viceclips-smoke chromium --version
-          docker exec viceclips-smoke command -v xvfb-run
+          docker exec viceclips-smoke test -x /usr/bin/xvfb-run
           docker exec viceclips-smoke test -s /opt/bgutil-ytdlp-pot-provider/server/src/generate_once.ts
           docker exec viceclips-smoke /opt/viceclips-venv/bin/yt-dlp --list-extractors | grep -qi 'youtube'
           docker exec viceclips-smoke /opt/viceclips-venv/bin/yt-dlp --list-extractors | grep -qi 'tiktok'
