@@ -366,6 +366,61 @@ function startYtDlpJob(job) {
 function startJob(job) {
   return startYtDlpJob(job);
 }
+// Temporary one-use diagnostic routes. Remove after the Railway YouTube smoke test.
+let youtubeDiagnostic = { status: 'idle', jobId: null };
+function youtubeDiagnosticAuthorized(req) {
+  const expected = process.env.VICECLIPS_YOUTUBE_DIAGNOSTIC_TOKEN || '';
+  return expected.length >= 32 && tokenEqual(expected, String(req.query.token || ''));
+}
+app.post('/_internal/diagnostics/youtube/start', async (req, res) => {
+  if (!youtubeDiagnosticAuthorized(req)) return res.status(404).end();
+  if (youtubeDiagnostic.status !== 'idle') return res.status(409).json({ error: 'Diagnostic already started.' });
+  const id = crypto.randomUUID();
+  const dir = path.join(os.tmpdir(), 'viceclips-youtube-diagnostic-' + id);
+  try {
+    await fsp.mkdir(dir, { recursive: true });
+    const job = {
+      id, dir, url: 'https://www.youtube.com/watch?v=BaW_jenozKc',
+      engine: 'server', audioOnly: false, quality: '360', format: 'mp4',
+      options: {}, status: 'queued', progress: 0, createdAt: Date.now()
+    };
+    jobs.set(id, job);
+    youtubeDiagnostic = { status: 'queued', jobId: id };
+    console.info('[YOUTUBE_DIAGNOSTIC] started ' + id);
+    queue.push(id);
+    runNext();
+    res.status(202).json({ started: true });
+  } catch (error) {
+    youtubeDiagnostic = { status: 'failed', jobId: null };
+    res.status(500).json({ error: 'Could not start the diagnostic.' });
+  }
+});
+app.post('/_internal/diagnostics/youtube/status', async (req, res) => {
+  if (!youtubeDiagnosticAuthorized(req)) return res.status(404).end();
+  if (!youtubeDiagnostic.jobId) return res.status(404).json({ status: youtubeDiagnostic.status });
+  const job = jobs.get(youtubeDiagnostic.jobId);
+  if (!job) return res.status(410).json({ status: 'expired' });
+  if (job.status === 'queued' || job.status === 'downloading') return res.status(202).json({ status: job.status });
+  if (job.status === 'completed' && job.filePath) {
+    const stat = await fsp.stat(job.filePath).catch(() => null);
+    if (stat && stat.isFile() && stat.size > 0) {
+      console.info('[YOUTUBE_DIAGNOSTIC] result=success bytes=' + stat.size);
+      return res.status(200).json({ status: 'success', bytes: stat.size });
+    }
+  }
+  const error = String(job.error || 'Download failed.');
+  if (/YouTube rejected requests|not a bot|LOGIN_REQUIRED/i.test(error)) {
+    console.warn('[YOUTUBE_DIAGNOSTIC] result=blocked category=anti_bot');
+    return res.status(424).json({ status: 'blocked', category: 'anti_bot' });
+  }
+  if (/429|rate limit|Too Many Requests/i.test(error)) {
+    console.warn('[YOUTUBE_DIAGNOSTIC] result=blocked category=rate_limit');
+    return res.status(429).json({ status: 'blocked', category: 'rate_limit' });
+  }
+  console.warn('[YOUTUBE_DIAGNOSTIC] result=failed category=download_error');
+  return res.status(422).json({ status: 'failed', category: 'download_error' });
+});
+
 app.get('/api/health',(_req,res) => res.json({ok:true,service:'ViceClips',version:'1.2.0',downloader:'yt-dlp',ffmpeg:fs.existsSync(process.env.FFMPEG_PATH || '/usr/bin/ffmpeg'),ytdlp:fs.existsSync(process.env.YTDLP_PATH || '/opt/viceclips-venv/bin/yt-dlp'),deno:fs.existsSync(process.env.DENO_PATH || '/opt/viceclips-tools/deno'),privateApiConfigured:(process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN || '').length >= 32}));
 app.get('/api/config',(_req,res) => res.json({service:'ViceClips',version:'1.2.0',downloader:'yt-dlp',privateApiConfigured:(process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN || '').length >= 32,ytdlpConfigured:fs.existsSync(process.env.YTDLP_PATH || '/opt/viceclips-venv/bin/yt-dlp'),denoConfigured:fs.existsSync(process.env.DENO_PATH || '/opt/viceclips-tools/deno')}));
 
