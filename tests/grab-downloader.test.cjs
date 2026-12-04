@@ -29,6 +29,7 @@ test('video command uses Grab-style progress reporting and reliable final path o
     denoPath: '/opt/viceclips-tools/deno'
   });
 
+  assert.ok(args.includes('--force-ipv4'));
   assert.ok(args.includes('--progress-template'));
   assert.match(args[args.indexOf('--progress-template') + 1], /^download:VICECLIPS_PROGRESS /);
   assert.deepEqual(args.slice(args.indexOf('--print-to-file'), args.indexOf('--print-to-file') + 3),
