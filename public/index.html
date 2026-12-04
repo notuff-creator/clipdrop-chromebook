@@ -344,6 +344,19 @@ body{
 .btn.secondary{background:rgba(255,255,255,.065);border-color:rgba(255,255,255,.16);color:#e5e9f0}
 .btn.ghost{background:rgba(255,255,255,.03)}
 .source-platforms{display:flex;gap:5px;flex-wrap:wrap;margin:11px 0 17px}
+.file-import-card{border:1px solid rgba(255,255,255,.15);border-radius:12px;padding:11px;margin:0 0 13px;background:rgba(255,255,255,.035)}
+.file-import-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.file-import-head strong{font-size:10px}
+.file-import-head span{font-size:8px;color:#aab3c0}
+.file-drop-zone{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:5px;min-height:88px;padding:12px;border:1px dashed rgba(255,255,255,.25);border-radius:10px;text-align:center;background:rgba(0,0,0,.13);cursor:pointer}
+.file-drop-zone.dragover{border-color:#e6ebf2;background:rgba(255,255,255,.09)}
+.file-drop-zone b{font-size:10px;color:#edf1f7}
+.file-drop-zone small{font-size:8px;color:#9fa9b7}
+.file-upload-status{margin-top:9px}
+.file-upload-status .track{margin:7px 0}
+.file-upload-row{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:9px;color:#c5ccd6}
+.file-upload-row button{padding:4px 8px;font-size:8px}
+
 .source-platforms span{border:1px solid rgba(255,255,255,.12);border-radius:999px;padding:4px 7px;background:rgba(255,255,255,.035);font-size:8px;color:#c3cbd6}
 .queue-section{border-top:1px solid rgba(255,255,255,.10);padding-top:14px;margin-top:auto}
 .queue-section-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:9px}
@@ -531,6 +544,20 @@ body{
             <p class="small muted" style="margin:9px 0 0">Open the downloaded script in PowerShell and enter this code. Keep the helper running while you download. It connects outward to ViceClips over HTTPS and does not open a port on your PC.</p>
           </div>
         </div>
+
+        <div class="file-import-card" id="fileImportCard">
+          <div class="file-import-head"><strong>OR IMPORT A VIDEO FILE</strong><span>Chromebook ready</span></div>
+          <input id="videoFileInput" type="file" accept=".mp4,.webm,.mkv,video/mp4,video/webm,video/x-matroska" hidden>
+          <label class="file-drop-zone" id="fileDropZone" for="videoFileInput">
+            <b>Choose a video or drop it here</b>
+            <small>MP4 · WebM · MKV · Up to 1 GB per file</small>
+          </label>
+          <div class="file-upload-status" id="fileUploadStatus" hidden>
+            <div class="file-upload-row"><span id="fileUploadLabel">Preparing upload…</span><span id="fileUploadPercent">0%</span></div>
+            <div class="track"><div class="bar" id="fileUploadBar"></div></div>
+            <div class="file-upload-row"><span id="fileUploadDetail">Keep this tab open while importing.</span><button class="btn secondary" id="cancelFileUpload" type="button">Cancel</button></div>
+          </div>
+        </div>
         <label class="check"><input type="checkbox" id="rights"><span>I own this media or have the rights and platform permission needed to download and edit it.</span></label>
         <div class="actions source-actions"><button class="btn" id="addQueue">Add to queue</button><button class="btn secondary" id="startQueue">Start queue</button></div>
         <div class="source-platforms"><span>YouTube</span><span>TikTok</span><span>Twitch</span><span>Kick</span><span>Vimeo</span></div>
@@ -708,6 +735,87 @@ $('accessForm').addEventListener('submit',async event=>{
 });
 function addQueue(){const url=$('mediaUrl').value.trim();if(!url)return notify('Paste a source URL first.');if(!$('rights').checked)return notify('Confirm your rights before adding a download.');if(queue.length>=30)return notify('Queue is full (30 items).');queue.push({id:crypto.randomUUID(),url,engine:$('downloadEngine').value,mode:$('mode').value,quality:$('quality').value,audioQuality:$('audioQuality').value,format:$('mode').value==='audio'?$('audioFormat').value:$('videoFormat').value,rightsConfirmed:true,status:'queued',progress:0,added:Date.now()});$('mediaUrl').value='';save();notify('Added to the download queue.');}
 $('addQueue').addEventListener('click',addQueue);$('startQueue').addEventListener('click',processQueue);
+
+const MAX_UPLOAD_BYTES=1024*1024*1024;
+let activeFileUpload=null;
+function setFileUploadProgress(percent,label,detail){
+ $('fileUploadStatus').hidden=false;
+ $('fileUploadPercent').textContent=Math.round(percent)+'%';
+ $('fileUploadBar').style.width=Math.max(0,Math.min(100,percent))+'%';
+ if(label)$('fileUploadLabel').textContent=label;
+ if(detail)$('fileUploadDetail').textContent=detail;
+}
+function importVideoFile(file){
+ if(!file)return;
+ if(!backendAuthenticated)return notify('Enter the workspace invite code before importing a video.');
+ if(!$('rights').checked)return notify('Confirm that you own this video or have permission to edit it.');
+ if(!/\.(mp4|webm|mkv)$/i.test(file.name))return notify('Choose an MP4, WebM or MKV video file.');
+ if(file.size>MAX_UPLOAD_BYTES)return notify('This video is larger than the 1 GB upload limit.');
+ if(file.size<12)return notify('That file is too small to be a valid video.');
+ if(queue.length>=30)return notify('Queue is full (30 items).');
+ if(activeFileUpload)return notify('A video upload is already running.');
+ const xhr=new XMLHttpRequest();
+ activeFileUpload=xhr;
+ $('videoFileInput').disabled=true;
+ $('fileDropZone').style.pointerEvents='none';
+ setFileUploadProgress(0,'Uploading '+file.name,'0 MB of '+(file.size/1048576).toFixed(1)+' MB');
+ xhr.open('PUT','/api/import',true);
+ xhr.withCredentials=true;
+ xhr.setRequestHeader('Content-Type','application/octet-stream');
+ xhr.setRequestHeader('X-ViceClips-Filename',encodeURIComponent(file.name));
+ xhr.setRequestHeader('X-ViceClips-File-Type',file.type||'application/octet-stream');
+ xhr.upload.addEventListener('progress',event=>{
+  if(event.lengthComputable){
+   const percent=event.total?event.loaded/event.total*100:0;
+   setFileUploadProgress(percent,'Uploading '+file.name,(event.loaded/1048576).toFixed(1)+' MB of '+(file.size/1048576).toFixed(1)+' MB');
+  }
+ });
+ xhr.addEventListener('load',()=>{
+  let result={};try{result=JSON.parse(xhr.responseText||'{}');}catch{}
+  if(xhr.status<200||xhr.status>=300){
+   setFileUploadProgress(0,'Import failed',result.error||'The video upload failed ('+xhr.status+').');
+   notify(result.error||'The video upload failed.');
+   activeFileUpload=null;$('videoFileInput').disabled=false;$('fileDropZone').style.pointerEvents='';
+   return;
+  }
+  const item={id:crypto.randomUUID(),jobId:result.id,url:'Uploaded from this device',engine:'upload',mode:'video',status:'completed',progress:100,filename:result.filename||file.name,message:'Imported from Chromebook',added:Date.now(),sourceType:'upload'};
+  queue.unshift(item);
+  addCompletedSource(item);
+  save();
+  $('clipSource').value=result.id;
+  loadSourcePreview(result.id);
+  setFileUploadProgress(100,'Import complete',((result.bytes||file.size)/1048576).toFixed(1)+' MB · Ready in Clip Studio');
+  $('cancelFileUpload').hidden=true;
+  notify('Video imported. It is ready to edit in Clip Studio.');
+  activeFileUpload=null;
+  $('videoFileInput').disabled=false;
+  $('fileDropZone').style.pointerEvents='';
+ });
+ xhr.addEventListener('error',()=>{
+  setFileUploadProgress(0,'Upload interrupted','Check your connection and try again.');
+  notify('The upload was interrupted. Your original file is unchanged.');
+  activeFileUpload=null;$('videoFileInput').disabled=false;$('fileDropZone').style.pointerEvents='';
+ });
+ xhr.addEventListener('abort',()=>{
+  setFileUploadProgress(0,'Upload cancelled','Choose the file again whenever you are ready.');
+  activeFileUpload=null;$('videoFileInput').disabled=false;$('fileDropZone').style.pointerEvents='';
+ });
+ xhr.send(file);
+}
+$('videoFileInput').addEventListener('change',event=>{
+ const file=event.target.files&&event.target.files[0];
+ event.target.value='';
+ importVideoFile(file);
+});
+$('fileDropZone').addEventListener('dragover',event=>{event.preventDefault();$('fileDropZone').classList.add('dragover');});
+$('fileDropZone').addEventListener('dragleave',()=> $('fileDropZone').classList.remove('dragover'));
+$('fileDropZone').addEventListener('drop',event=>{
+ event.preventDefault();$('fileDropZone').classList.remove('dragover');
+ const file=event.dataTransfer&&event.dataTransfer.files&&event.dataTransfer.files[0];
+ importVideoFile(file);
+});
+$('cancelFileUpload').addEventListener('click',()=>{if(activeFileUpload)activeFileUpload.abort();});
+
 function delay(ms){return new Promise(resolve=>setTimeout(resolve,ms));}
 
 async function refreshWorkerStatus(){
@@ -766,7 +874,7 @@ function addCompletedSource(item){
   sources.unshift({id:item.jobId,title:item.filename||'Downloaded video',url:item.url,audioOnly:false,created:Date.now()});
  }
  if(!history.some(entry=>entry.id===item.jobId)){
-  history.unshift({id:item.jobId||item.id,title:item.filename||item.url,type:'download',created:Date.now(),status:'completed'});
+  history.unshift({id:item.jobId||item.id,title:item.filename||item.url,type:item.sourceType==='upload'?'upload':'download',created:Date.now(),status:'completed'});
  }
 }
 async function processItem(item){
