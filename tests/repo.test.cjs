@@ -11,6 +11,8 @@ const TOKEN = 'viceclips-test-token-0123456789abcdef0123456789abcdef';
 process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN = TOKEN;
 const WINDOWS_WORKER_TOKEN = 'viceclips-central-windows-test-token-0123456789abcdef';
 process.env.VICECLIPS_WINDOWS_WORKER_TOKEN = WINDOWS_WORKER_TOKEN;
+const WINDOWS_WORKER_SETUP_CODE = 'viceclips-owner-setup-test-code-0123456789abcdef';
+process.env.VICECLIPS_WINDOWS_WORKER_SETUP_CODE = WINDOWS_WORKER_SETUP_CODE;
 const DEMO_GUEST_CODE = 'test-only-guest-code';
 process.env.VICECLIPS_GUEST_ACCESS_CODE = DEMO_GUEST_CODE;
 process.env.NODE_ENV = 'test';
@@ -145,8 +147,24 @@ test('a friend can open the workspace with the separate invite code', async () =
 });
 
 
+test('shared Windows host pairing is restricted by a separate owner setup code', async () => {
+  const noCode = await call('/api/worker/pair', {method:'POST', headers:auth()});
+  assert.equal(noCode.status, 403);
+  const wrongCode = await call('/api/worker/pair', {
+    method:'POST',
+    headers:auth({'Content-Type':'application/json'}),
+    body:JSON.stringify({setupCode:'not-the-owner-code'})
+  });
+  assert.equal(wrongCode.status, 403);
+  assert.match((await wrongCode.json()).error, /only the website owner/i);
+});
+
 test('central Windows host can re-register after backend memory is cleared', async () => {
-  const codeResponse = await call('/api/worker/pair', {method:'POST', headers:auth()});
+  const codeResponse = await call('/api/worker/pair', {
+    method:'POST',
+    headers:auth({'Content-Type':'application/json'}),
+    body:JSON.stringify({setupCode:WINDOWS_WORKER_SETUP_CODE})
+  });
   assert.equal(codeResponse.status, 200);
   const {code} = await codeResponse.json();
   const exchange = await call('/api/worker/pair/exchange', {
