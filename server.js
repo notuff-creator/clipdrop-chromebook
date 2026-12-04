@@ -380,7 +380,7 @@ app.post('/_internal/diagnostics/youtube/start', async (req, res) => {
   try {
     await fsp.mkdir(dir, { recursive: true });
     const job = {
-      id, dir, url: 'https://www.youtube.com/watch?v=BaW_jenozKc',
+      id, dir, url: 'https://www.youtube.com/watch?v=5tE5XJzZ-Rw',
       engine: 'server', audioOnly: false, quality: '360', format: 'mp4',
       options: {}, status: 'queued', progress: 0, createdAt: Date.now()
     };
