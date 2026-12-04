@@ -1,0 +1,102 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const {
+  buildYtDlpArgs,
+  createProgressParser,
+  readFinalPath
+} = require('../grab-downloader');
+
+function videoJob(overrides = {}) {
+  return {
+    id: 'job-123',
+    dir: '/tmp/viceclips-jobs/job-123',
+    url: 'https://www.youtube.com/watch?v=example',
+    audioOnly: false,
+    quality: '1080',
+    format: 'mp4',
+    options: { embedThumbnail: true, embedMetadata: true },
+    ...overrides
+  };
+}
+
+test('video command uses Grab-style progress reporting and reliable final path output', () => {
+  const pathFile = path.join(videoJob().dir, '.viceclips-final-path');
+  const args = buildYtDlpArgs(videoJob(), {
+    pathFile,
+    denoPath: '/opt/viceclips-tools/deno'
+  });
+
+  assert.ok(args.includes('--progress-template'));
+  assert.match(args[args.indexOf('--progress-template') + 1], /^download:VICECLIPS_PROGRESS /);
+  assert.deepEqual(args.slice(args.indexOf('--print-to-file'), args.indexOf('--print-to-file') + 3),
+    ['--print-to-file', 'after_move:filepath', pathFile]);
+  assert.deepEqual(args.slice(args.indexOf('-S'), args.indexOf('-S') + 2),
+    ['-S', 'res,vcodec:h264,acodec:aac,ext:mp4:m4a']);
+  assert.deepEqual(args.slice(args.indexOf('--remux-video'), args.indexOf('--remux-video') + 2),
+    ['--remux-video', 'mp4']);
+  assert.ok(args.includes('--fragment-retries'));
+  assert.ok(args.includes('10'));
+  assert.ok(args.includes('deno:/opt/viceclips-tools/deno'));
+  assert.equal(args[args.length - 1], videoJob().url);
+});
+
+test('audio command uses Grab-style extraction and selectable bitrate', () => {
+  const args = buildYtDlpArgs(videoJob({
+    audioOnly: true,
+    format: 'mp3',
+    audioQuality: '192'
+  }), {
+    pathFile: '/tmp/viceclips-jobs/job-123/.viceclips-final-path',
+    denoPath: '/opt/viceclips-tools/deno'
+  });
+
+  assert.ok(args.includes('-x'));
+  assert.ok(args.includes('--audio-format'));
+  assert.ok(args.includes('mp3'));
+  assert.deepEqual(args.slice(args.indexOf('--audio-quality'), args.indexOf('--audio-quality') + 2),
+    ['--audio-quality', '192K']);
+  assert.ok(args.includes('--embed-thumbnail'));
+});
+
+test('progress parser combines video and audio progress like Grab', () => {
+  const job = { progress: 0 };
+  const parser = createProgressParser(job);
+  parser.parse('[info] Downloading 2 format(s): 137+140');
+  parser.parse('[download] Destination: video.f137.mp4');
+  parser.parse('VICECLIPS_PROGRESS 850|1000|1000|1048576|2');
+  assert.equal(job.stage, 'Downloading video');
+  assert.equal(job.progress, 72.25);
+  assert.equal(job.speedBytesPerSecond, 1048576);
+  assert.equal(job.etaSeconds, 2);
+
+  parser.parse('[download] Destination: audio.f140.m4a');
+  parser.parse('VICECLIPS_PROGRESS 50|100|100|262144|1');
+  assert.equal(job.stage, 'Downloading audio');
+  assert.equal(job.progress, 92.5);
+
+  parser.parse('[Merger] Merging formats into "final.mp4"');
+  assert.equal(job.stage, 'Merging video and audio');
+  assert.equal(job.progress, 99);
+});
+
+test('final output path reader accepts files inside the job folder only', () => {
+  const dir = '/tmp/viceclips-jobs/job-123';
+  assert.equal(
+    readFinalPath(path.join(dir, 'finished.mp4') + '\n', dir),
+    path.join(dir, 'finished.mp4')
+  );
+  assert.equal(readFinalPath('../../etc/passwd\n', dir), null);
+  assert.equal(readFinalPath('', dir), null);
+});
+
+test('subtitle language input is validated before it reaches yt-dlp', () => {
+  assert.throws(() => buildYtDlpArgs(videoJob({
+    options: { writeSubtitles: true, subtitleLanguages: 'en.* --exec evil' }
+  }), {
+    pathFile: '/tmp/viceclips-jobs/job-123/path.txt',
+    denoPath: '/opt/viceclips-tools/deno'
+  }), /Subtitle language selection is invalid/);
+});
