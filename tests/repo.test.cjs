@@ -102,8 +102,6 @@ test('Render key creates a secure remembered device session and can be revoked',
   assert.equal(restoredData.authenticated, true);
   assert.equal(restoredData.remembered, true);
 
-  const protectedConfig = await call('/api/config', {headers: {Cookie: cookie}});
-  assert.equal(protectedConfig.status, 200);
   const protectedRoute = await call('/api/status/no-such-job', {headers: {Cookie: cookie}});
   assert.equal(protectedRoute.status, 404);
 
@@ -111,7 +109,7 @@ test('Render key creates a secure remembered device session and can be revoked',
   assert.equal(disconnected.status, 204);
   assert.match(disconnected.headers.get('set-cookie') || '', /Max-Age=0/);
 
-  const deniedAfterLogout = await call('/api/config');
+  const deniedAfterLogout = await call('/api/status/no-such-job');
   assert.equal(deniedAfterLogout.status, 401);
 });
 
@@ -138,8 +136,8 @@ test('a friend can open the workspace with the separate invite code', async () =
   assert.match(login.headers.get('set-cookie') || '', /HttpOnly/i);
   assert.match(login.headers.get('set-cookie') || '', /Secure/i);
   assert.match(login.headers.get('set-cookie') || '', /SameSite=Strict/i);
-  const protectedConfig = await call('/api/config', {headers: {Cookie: cookie}});
-  assert.equal(protectedConfig.status, 200);
+  const protectedRoute = await call('/api/status/no-such-job', {headers: {Cookie: cookie}});
+  assert.equal(protectedRoute.status, 404);
 });
 
 test('download endpoint requires explicit rights confirmation', async () => {
@@ -198,7 +196,8 @@ test('all supported sources route through yt-dlp with YouTube EJS support', () =
   assert.ok(source.includes("'tiktok.com'"));
   assert.ok(source.includes("'twitch.tv'"));
   assert.ok(source.includes("'kick.com'"));
-  assert.ok(source.includes("'--js-runtimes'"));
+  const downloader = fs.readFileSync(path.join(root, 'grab-downloader.js'), 'utf8');
+  assert.ok(downloader.includes("'--js-runtimes'"));
   assert.ok(source.includes('process.env.DENO_PATH'));
   assert.doesNotMatch(source, /startTyrrrzYoutubeJob|YOUTUBE_DOWNLOADER_DLL|DOTNET_PATH/);
   const health = source.slice(source.indexOf("app.get('/api/health'"), source.indexOf("app.get('/api/config'"));
