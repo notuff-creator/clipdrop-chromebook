@@ -239,7 +239,7 @@ app.post('/api/download',privateApi,async(req,res) => {
       subtitleLanguages: String(req.body.subtitleLanguages || 'en.*'),
       sponsorBlock: req.body.sponsorBlock === true
     };
-    if (options.writeSubtitles && !/^[\\w.*,-]{1,80}$/.test(options.subtitleLanguages)) {
+    if (options.writeSubtitles && !/^[\w.*,-]{1,80}$/.test(options.subtitleLanguages)) {
       throw new Error('Choose a valid subtitle language selection.');
     }
     const id = crypto.randomUUID();
