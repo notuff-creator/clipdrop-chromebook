@@ -10,7 +10,15 @@ const INVIDIOUS_FALLBACK_BASES = Object.freeze([
 
 function parseInvidiousInstances(markdown) {
   const found = [];
-  for (const line of String(markdown || '').split(/\r?\n/)) {
+  const lines = String(markdown || '').split(/\r?\n/);
+  let insideList = false;
+  for (const line of lines) {
+    if (/^##\s+List of public Invidious Instances/i.test(line.trim())) {
+      insideList = true;
+      continue;
+    }
+    if (insideList && /^###\s/.test(line.trim())) break;
+    if (!insideList) continue;
     const match = line.match(/\]\((https:\/\/[a-z0-9.-]+)\/?\)/i);
     if (!match) continue;
     try {
