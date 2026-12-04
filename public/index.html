@@ -533,16 +533,21 @@ body{
           <div class="field"><label for="audioFormat">AUDIO FORMAT</label><select id="audioFormat"><option>mp3</option><option>m4a</option><option>opus</option><option>flac</option><option>wav</option></select></div><div class="field" id="audioQualityField" style="display:none"><label for="audioQuality">AUDIO QUALITY</label><select id="audioQuality"><option value="best">Best available</option><option value="320">320 kbps</option><option value="192">192 kbps</option><option value="128">128 kbps</option></select></div>
         </div>
         <div class="field">
-          <label for="downloadEngine">DOWNLOAD ENGINE</label>
-          <select id="downloadEngine"><option value="windows" selected>My Windows PC · recommended for YouTube</option><option value="server">ViceClips cloud server</option></select>
-          <p class="small muted" style="margin:6px 0">Windows helper: <strong id="workerStatus">Checking connection…</strong></p>
-          <button class="btn secondary" id="pairWindows" type="button" style="width:100%">Connect Windows PC</button>
-          <div id="workerPairPanel" hidden style="margin-top:10px;padding:12px;border:1px solid rgba(255,255,255,.12);border-radius:12px;background:rgba(255,255,255,.035)">
-            <div class="small muted">ONE-TIME PAIRING CODE · EXPIRES IN 5 MINUTES</div>
-            <div id="workerPairCode" style="font-size:22px;font-weight:800;letter-spacing:3px;margin:7px 0 10px"></div>
-            <a class="btn secondary" id="downloadWindowsHelper" href="/Start-ViceClips-Worker.ps1" download style="display:block;text-align:center;text-decoration:none">↓ Download Windows helper</a>
-            <p class="small muted" style="margin:9px 0 0">Open the downloaded script in PowerShell and enter this code. Keep the helper running while you download. It connects outward to ViceClips over HTTPS and does not open a port on your PC.</p>
-          </div>
+          <label for="downloadEngine">SHARED DOWNLOAD HOST</label>
+          <input type="hidden" id="downloadEngine" value="windows">
+          <p class="small muted" style="margin:6px 0">All visitors use the website owner's central Windows PC. Nothing needs to be installed or activated on your Chromebook.</p>
+          <p class="small muted" style="margin:6px 0">Host status: <strong id="workerStatus">Checking shared host…</strong></p>
+          <details style="margin-top:12px;padding:12px;border:1px solid rgba(255,255,255,.12);border-radius:12px;background:rgba(255,255,255,.035)">
+            <summary style="cursor:pointer;color:#d9dce4;font-size:11px;font-weight:750">Owner setup · connect the central Windows PC</summary>
+            <p class="small muted" style="margin:10px 0">Only the website owner does this once on the dedicated Windows PC. The helper installs itself to start with Windows and reconnect automatically.</p>
+            <button class="btn secondary" id="pairWindows" type="button" style="width:100%">Generate host pairing code</button>
+            <div id="workerPairPanel" hidden style="margin-top:10px;padding:12px;border:1px solid rgba(255,255,255,.12);border-radius:12px;background:rgba(255,255,255,.035)">
+              <div class="small muted">ONE-TIME PAIRING CODE · EXPIRES IN 5 MINUTES</div>
+              <div id="workerPairCode" style="font-size:22px;font-weight:800;letter-spacing:3px;margin:7px 0 10px"></div>
+              <a class="btn secondary" id="downloadWindowsHelper" href="/Start-ViceClips-Worker.ps1" download style="display:block;text-align:center;text-decoration:none">↓ Download Windows host installer</a>
+              <p class="small muted" style="margin:9px 0 0">Download this script on the central Windows PC and run it once. It saves the pairing securely and installs a hidden background task. Website visitors never need this script.</p>
+            </div>
+          </details>
         </div>
 
         <div class="file-import-card" id="fileImportCard">
@@ -564,7 +569,7 @@ body{
         <div class="queue-section">
           <div class="queue-section-head"><h3>Download queue</h3><span class="badge" id="queueCount">0 items</span></div>
           <div class="list queue-list" id="queueList"><div class="empty">Add a source to create your queue.</div></div>
-          <p class="small muted">Jobs run on the selected engine. Windows downloads return to this workspace for preview and editing.</p>
+          <p class="small muted">Downloads run on the website owner's shared Windows host and return to this workspace for preview and editing.</p>
         </div>
       </aside>
 
@@ -840,7 +845,7 @@ async function refreshWorkerStatus(){
  if(!backendAuthenticated)return;
  try{
   const status=await api('/api/worker/status',undefined,'GET');
-  $('workerStatus').textContent=status.online?(status.count+' Windows PC'+(status.count===1?'':'s')+' connected'):'Offline — start the Windows helper';
+  $('workerStatus').textContent=status.online?'Online · '+(status.count+' shared Windows host'+(status.count===1?'':'s')):'Offline · the website owner must restart the central PC';
   $('workerStatus').style.color=status.online?'#a8d9b4':'#c7a2a2';
  }catch(error){$('workerStatus').textContent='Could not check helper connection';}
 }
@@ -899,7 +904,7 @@ async function processItem(item){
  if(item.status==='starting'&&!item.jobId)item.status='queued';
  if(item.status==='queued'){
   item.status='starting';item.error='';save();
-  const started=await api('/api/download',{url:item.url,engine:item.engine||'server',mode:item.mode,quality:item.quality,audioQuality:item.audioQuality||'best',format:item.format,rightsConfirmed:item.rightsConfirmed});
+  const started=await api('/api/download',{url:item.url,engine:'windows',mode:item.mode,quality:item.quality,audioQuality:item.audioQuality||'best',format:item.format,rightsConfirmed:item.rightsConfirmed});
   item.jobId=started.id;item.status='downloading';save();
  }
  if(!item.jobId)throw new Error('This queue item has no active server job. Retry it.');
