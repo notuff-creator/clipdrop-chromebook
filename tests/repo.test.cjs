@@ -38,7 +38,8 @@ test('ViceClips web app and PWA shell are served', async () => {
   assert.match(html, /ViceClips — Creator Studio/);
   assert.doesNotMatch(html, /ClipDrop/);
   assert.match(html, /allowPipedFallback/);
-  assert.match(html, /independent public Piped instance/);
+  assert.match(html, /public relay backup/);
+  assert.match(html, /Piped or Invidious/);
   const script = html.match(/<script>([\s\S]*?)<\/script>/);
   assert.ok(script, 'main application script exists');
   assert.doesNotThrow(() => new vm.Script(script[1]), 'main application script parses');
