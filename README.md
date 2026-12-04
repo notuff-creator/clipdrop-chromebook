@@ -27,8 +27,8 @@ Install this once on the single Windows PC that will act as the website's always
 3. On the Windows PC, open PowerShell in the download folder and run:
    `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\Start-ViceClips-Worker.ps1`
 4. Enter the pairing code once. The setup downloads yt-dlp, Deno, FFmpeg and FFprobe into your user profile, stores the worker credential with Windows DPAPI, and registers a hidden Windows Scheduled Task.
-5. The Scheduled Task starts at Windows startup, retries after failures, and reconnects to ViceClips automatically. You can close the setup PowerShell window.
-6. Keep this PC powered on, connected to the internet, and set Windows sleep to **Never**. If this PC is shut down or loses internet, shared downloads pause until it is back online.
+5. The Scheduled Task starts automatically whenever this Windows account signs in, retries after failures, and reconnects to ViceClips. You can close the setup PowerShell window. Keep the Windows account signed in (you can lock the screen); after a full reboot, sign in once so the task starts.
+6. Keep this PC powered on, connected to the internet, and set Windows sleep to **Never**. If this PC is shut down, signed out, asleep, or offline, shared downloads pause until it is available again.
 
 After the owner sets this up, visitors simply open the website and sign in. Every download is routed to the same shared Windows host; no Chromebook or customer-side installer is needed.
 
