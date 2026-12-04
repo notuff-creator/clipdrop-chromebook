@@ -757,7 +757,7 @@ function uploadVideoChunk(sessionId,chunk,offset,total){
   xhr.upload.addEventListener('progress',event=>{
    if(event.lengthComputable){
     const percent=(offset+event.loaded)/total*100;
-    setFileUploadProgress(percent,'Uploading video file',(offset+event.loaded)/1048576 .toFixed(1)+' MB of '+(total/1048576).toFixed(1)+' MB');
+    setFileUploadProgress(percent,'Uploading video file',((offset+event.loaded)/1048576).toFixed(1)+' MB of '+(total/1048576).toFixed(1)+' MB');
    }
   });
   xhr.addEventListener('load',()=>{
