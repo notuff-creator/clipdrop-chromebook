@@ -50,6 +50,10 @@ The Render Blueprint currently uses the Free plan for an initial deployment test
 - The invite code is for a small, trusted shared workspace. Everyone using it shares the same server queue and temporary job storage; browser-side history stays on each person's own browser. It is not separate customer accounts and does not provide per-user permissions, quotas or billing. Never share the Render private access token.
 - Automated tests verify the downloader runtime, installed YouTube JavaScript support, extractor availability and app pipeline. They do not guarantee that a real URL will download: external platforms can still block the server or change their extraction requirements.
 
+## Optional Piped YouTube backup
+
+If the direct YouTube downloader is refused by the hosting IP, a download can optionally fall back to an official public Piped API instance. The user must tick the Piped backup checkbox for that queue item. ViceClips dynamically reads the instance list published by the Piped project and tries the documented unauthenticated `/streams/:videoId` endpoint. A selected public instance receives the YouTube video ID and may proxy media bytes; do not enable this for private or unlisted links. No Google account cookies are used. Public instances are volunteer-operated and can be unavailable, rate-limited, or return no compatible stream, so this is a best-effort fallback rather than a guaranteed service.
+
 ## YouTube extraction support
 
 The Docker image includes the yt-dlp-compatible BgUtils PO-token plugin (2.0.2) and its Deno-based token generation script. For YouTube requests, ViceClips tries the documented `mweb`, `tv`, and `web_safari` player clients and configures the local script provider. This may resolve a missing-attestation or some bot-check failures, but cannot guarantee access when YouTube enforces an IP-based sign-in restriction. The app never stores Google account cookies or credentials.
