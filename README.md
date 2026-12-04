@@ -9,7 +9,7 @@ The ClipDrop Chromebook project has been repurposed as ViceClips. This repositor
 - A browser-side queue with status and recent-download history.
 - Video quality and audio/video output choices.
 - A manual vertical clip maker for video sources downloaded through the app.
-- A private backend token for downloader and clip-rendering API routes.
+- A private Render backend key exchanged once for a signed, secure, HttpOnly remembered-device session.
 - A Docker deployment for Node.js, yt-dlp, yt-dlp-ejs, Deno, FFmpeg and FFprobe.
 - YouTube, TikTok, Twitch, Kick and other supported public sources through one yt-dlp extraction pipeline; no downloader API key is required.
 
@@ -24,8 +24,9 @@ The Chromebook runs the website. The Render Docker service performs all media ex
 3. In Render, choose New → Blueprint, connect this repository, and apply render.yaml.
 4. Wait for the Docker deployment. The service health endpoint is /api/health.
 5. In Render → Environment, copy VICECLIPS_PRIVATE_ACCESS_TOKEN. Never commit it to GitHub.
-6. Open the HTTPS Render URL in ChromeOS Chrome. Open Settings in ViceClips, paste the token, and connect.
-7. Install ViceClips from Chrome's Install app control or menu.
+6. Open the HTTPS Render URL in ChromeOS Chrome. Open Settings, paste the key once, leave **Remember this device for 30 days** checked, and connect.
+7. ViceClips stores a signed, Secure, HttpOnly cookie on that browser. The Render key itself is not placed in localStorage, sessionStorage or GitHub. You should not have to paste it again on that browser for 30 days.
+8. Install ViceClips from Chrome's Install app control or menu.
 
 The Render Blueprint currently uses the Free plan for an initial deployment test. Free instances can sleep and have constrained CPU and memory; this is not a production plan for a paid customer service. Upgrade the instance and load-test it before inviting customers.
 
@@ -46,7 +47,7 @@ The Render Blueprint currently uses the Free plan for an initial deployment test
 - Open-source licensing applies to the downloader software, not to videos. It does not grant permission to download, copy, edit or republish copyrighted content; use only media you own or are licensed to use.
 - A rights checkbox records your confirmation; it does not prove or create permission.
 - Jobs and files are held in temporary server storage and are cleared after the retention window or a restart.
-- The backend token protects API endpoints; it is not a complete user-account system. Keep the repository private and do not share the service URL or token.
+- The remembered-device cookie is an owner convenience, not a customer account system. This private build still uses one shared Render backend key; do not give customers this key or launch a paid multi-user service until proper accounts, per-user authorization, quotas and billing are implemented. Keep the repository private and never share the key.
 - Automated tests verify the downloader runtime, installed YouTube JavaScript support, extractor availability and app pipeline. They do not guarantee that a real URL will download: external platforms can still block the server or change their extraction requirements.
 
 ## Local checks
