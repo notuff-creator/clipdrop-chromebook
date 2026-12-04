@@ -174,7 +174,19 @@ function startYtDlpJob(job) {
   const progress = createProgressParser(job);
   let stdoutBuffer = '';
   let stderrBuffer = '';
+  let diagnosticBuffer = '';
   let stderrTail = '';
+
+  const forwardYtDlpDiagnostics = chunk => {
+    diagnosticBuffer += chunk.toString('utf8');
+    const lines = diagnosticBuffer.split(/[\\r\\n]+/);
+    diagnosticBuffer = lines.pop() || '';
+    for (const line of lines) {
+      if (/\\[youtube\\].*(?:PO Token Providers|Generating a .*PO Token|LOGIN_REQUIRED|Sign in to confirm)/i.test(line)) {
+        console.info('[yt-dlp:' + job.id + '] ' + line.slice(0, 700));
+      }
+    }
+  };
 
   const consume = (stream, chunk) => {
     let buffer = stream === 'stdout' ? stdoutBuffer : stderrBuffer;
@@ -191,6 +203,7 @@ function startYtDlpJob(job) {
   child.stdout.on('data', chunk => consume('stdout', chunk));
   child.stderr.on('data', chunk => {
     stderrTail = (stderrTail + chunk.toString('utf8')).slice(-10000);
+    forwardYtDlpDiagnostics(chunk);
     consume('stderr', chunk);
   });
 
