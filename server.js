@@ -9,6 +9,8 @@ const { spawn } = require('child_process');
 const dns = require('dns').promises;
 const net = require('net');
 const crypto = require('crypto');
+const { pipeline } = require('stream/promises');
+const { Transform } = require('stream');
 const { QUALITY, buildYtDlpArgs, cleanError, createProgressParser, readFinalPath } = require('./grab-downloader');
 
 const app = express();
@@ -17,6 +19,9 @@ const ROOT = path.join(os.tmpdir(), 'viceclips-jobs');
 const jobs = new Map();
 const clips = new Map();
 const downloadTickets = new Map();
+const windowsWorkers = new Map();
+const workerPairCodes = new Map();
+const workerPairAttempts = new Map();
 const queue = [];
 const MAX_ACTIVE = 1;
 const MAX_BYTES = 1024 * 1024 * 1024;
@@ -92,6 +97,29 @@ function privateApi(req, res, next) {
   if (!tokenEqual(expected, supplied) && !session) return res.status(401).json({ error: 'Enter the ViceClips workspace invite code to continue.' });
   next();
 }
+
+function tokenHash(value) {
+  return crypto.createHash('sha256').update(String(value || '')).digest('hex');
+}
+function windowsWorkerApi(req, res, next) {
+  const authorization = String(req.get('Authorization') || '');
+  const match = authorization.match(/^Bearer ([A-Za-z0-9_-]{32,})$/);
+  if (!match) return res.status(401).json({ error: 'Windows helper is not paired. Pair it again from ViceClips.' });
+  const digest = tokenHash(match[1]);
+  let worker = null;
+  for (const candidate of windowsWorkers.values()) {
+    if (tokenEqual(candidate.tokenHash, digest)) { worker = candidate; break; }
+  }
+  if (!worker) return res.status(401).json({ error: 'Windows helper token is invalid or has been revoked. Pair it again from ViceClips.' });
+  worker.lastSeen = Date.now();
+  req.worker = worker;
+  next();
+}
+function onlineWindowsWorkers() {
+  const now = Date.now();
+  return [...windowsWorkers.values()].filter(worker => now - worker.lastSeen < 30000);
+}
+
 function privateIPv4(ip) {
   const p = ip.split('.').map(Number);
   if (p.length !== 4) return true;
@@ -137,6 +165,8 @@ function publicJob(j) {
 function prune() {
   const now = Date.now();
   for (const [ticket, grant] of downloadTickets) if (grant.expiresAt <= now) downloadTickets.delete(ticket);
+  for (const [codeHash, grant] of workerPairCodes) if (grant.expiresAt <= now) workerPairCodes.delete(codeHash);
+  for (const [ip, attempt] of workerPairAttempts) if (now - attempt.startedAt > 5 * 60 * 1000) workerPairAttempts.delete(ip);
   for (const [id, j] of jobs) {
     if (now - j.createdAt > TTL_MS && j.status !== 'downloading') {
       if (j.dir) fsp.rm(j.dir, { recursive: true, force: true }).catch(() => {});
@@ -153,7 +183,7 @@ function prune() {
 setInterval(prune, 5 * 60 * 1000).unref();
 
 function runNext() {
-  const active = [...jobs.values()].some(j => j.status === 'downloading');
+  const active = [...jobs.values()].some(j => j.status === 'downloading' && j.engine !== 'windows');
   if (active || !queue.length) return;
   const j = jobs.get(queue.shift());
   if (!j) return runNext();
@@ -335,6 +365,162 @@ app.delete('/api/session',(_req,res) => {
   res.status(204).end();
 });
 
+
+app.get('/api/worker/status', privateApi, (_req, res) => {
+  const online = onlineWindowsWorkers();
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ online: online.length > 0, count: online.length, workers: online.map(worker => ({ id: worker.id, name: worker.name })) });
+});
+
+app.post('/api/worker/pair', privateApi, (_req, res) => {
+  const code = crypto.randomBytes(6).toString('hex').toUpperCase();
+  const expiresAt = Date.now() + 5 * 60 * 1000;
+  workerPairCodes.set(tokenHash(code), { expiresAt });
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ code, expiresAt, helperUrl: '/Start-ViceClips-Worker.ps1' });
+});
+
+app.post('/api/worker/pair/exchange', (req, res) => {
+  const ip = String(req.ip || req.socket.remoteAddress || 'unknown');
+  const now = Date.now();
+  let attempts = workerPairAttempts.get(ip);
+  if (!attempts || now - attempts.startedAt > 5 * 60 * 1000) {
+    attempts = { startedAt: now, count: 0 };
+    workerPairAttempts.set(ip, attempts);
+  }
+  attempts.count += 1;
+  if (attempts.count > 20) return res.status(429).json({ error: 'Too many pairing attempts. Wait five minutes and try again.' });
+
+  const code = typeof req.body.code === 'string' ? req.body.code.trim().toUpperCase() : '';
+  const codeHash = tokenHash(code);
+  const grant = workerPairCodes.get(codeHash);
+  if (!grant || grant.expiresAt <= now) {
+    workerPairCodes.delete(codeHash);
+    return res.status(401).json({ error: 'Pairing code is invalid or expired. Generate a new code in ViceClips.' });
+  }
+  workerPairCodes.delete(codeHash);
+  const workerToken = crypto.randomBytes(32).toString('base64url');
+  const id = crypto.randomUUID();
+  const name = String(req.body.name || 'Windows PC').replace(/[^A-Za-z0-9 ._-]/g, '').trim().slice(0, 48) || 'Windows PC';
+  windowsWorkers.set(id, { id, name, tokenHash: tokenHash(workerToken), lastSeen: now, createdAt: now });
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ workerId: id, workerToken, name });
+});
+
+app.post('/api/worker/heartbeat', windowsWorkerApi, (req, res) => {
+  res.json({ ok: true, serverTime: Date.now() });
+});
+
+app.get('/api/worker/next', windowsWorkerApi, (req, res) => {
+  const now = Date.now();
+  for (const job of jobs.values()) {
+    if (job.engine === 'windows' && job.status === 'downloading' && job.leaseAt && now - job.leaseAt > 5 * 60 * 1000) {
+      const owner = windowsWorkers.get(job.assignedWorkerId);
+      if (!owner || now - owner.lastSeen > 5 * 60 * 1000) {
+        job.status = 'queued';
+        job.assignedWorkerId = null;
+        job.leaseAt = null;
+        job.stage = 'Waiting for Windows helper';
+        job.message = 'The previous worker disconnected. Waiting for another attempt.';
+      }
+    }
+  }
+  const job = [...jobs.values()].find(item => item.engine === 'windows' && item.status === 'queued' && (!item.assignedWorkerId || item.assignedWorkerId === req.worker.id));
+  if (!job) return res.json({ job: null });
+  job.status = 'downloading';
+  job.assignedWorkerId = req.worker.id;
+  job.leaseAt = now;
+  job.stage = 'Starting on Windows';
+  job.message = 'Windows helper accepted the job';
+  res.json({ job: {
+    id: job.id, url: job.url, mode: job.mode, audioOnly: job.audioOnly,
+    quality: job.quality, format: job.format, audioQuality: job.audioQuality,
+    options: job.options
+  } });
+});
+
+app.post('/api/worker/jobs/:id/progress', windowsWorkerApi, (req, res) => {
+  const job = jobs.get(req.params.id);
+  if (!job || job.engine !== 'windows' || job.status !== 'downloading' || job.assignedWorkerId !== req.worker.id) {
+    return res.status(404).json({ error: 'That Windows download job is no longer assigned to this helper.' });
+  }
+  const progress = Number(req.body.progress);
+  if (Number.isFinite(progress)) job.progress = Math.min(99, Math.max(job.progress || 0, progress));
+  job.stage = String(req.body.stage || job.stage || 'Downloading').slice(0, 80);
+  job.message = String(req.body.message || job.stage).slice(0, 180);
+  const speed = Number(req.body.speedBytesPerSecond);
+  const eta = Number(req.body.etaSeconds);
+  job.speedBytesPerSecond = Number.isFinite(speed) && speed >= 0 ? speed : null;
+  job.etaSeconds = Number.isFinite(eta) && eta >= 0 ? eta : null;
+  job.leaseAt = Date.now();
+  res.json({ ok: true });
+});
+
+app.post('/api/worker/jobs/:id/fail', windowsWorkerApi, (req, res) => {
+  const job = jobs.get(req.params.id);
+  if (!job || job.engine !== 'windows' || job.assignedWorkerId !== req.worker.id || !['downloading', 'queued'].includes(job.status)) {
+    return res.status(404).json({ error: 'That Windows download job is no longer assigned to this helper.' });
+  }
+  job.status = 'failed';
+  job.error = String(req.body.error || 'The Windows downloader could not complete this job.').slice(0, 360);
+  job.message = job.error;
+  job.finishedAt = Date.now();
+  job.leaseAt = Date.now();
+  job.speedBytesPerSecond = null;
+  job.etaSeconds = null;
+  res.json({ ok: true });
+});
+
+app.put('/api/worker/jobs/:id/file', windowsWorkerApi, async (req, res) => {
+  const job = jobs.get(req.params.id);
+  if (!job || job.engine !== 'windows' || job.status !== 'downloading' || job.assignedWorkerId !== req.worker.id) {
+    return res.status(404).json({ error: 'That Windows download job is no longer assigned to this helper.' });
+  }
+  const expectedBytes = Number(req.get('Content-Length'));
+  if (!Number.isFinite(expectedBytes) || expectedBytes < 1 || expectedBytes > MAX_BYTES) {
+    return res.status(413).json({ error: 'The uploaded media must be between 1 byte and 1 GB.' });
+  }
+  let filename;
+  try { filename = decodeURIComponent(String(req.get('X-ViceClips-Filename') || 'download').slice(0, 500)); }
+  catch { filename = 'download'; }
+  filename = path.basename(filename).replace(/[^A-Za-z0-9 ._()\[\]-]/g, '_').slice(0, 180);
+  const extension = path.extname(filename).slice(1).toLowerCase();
+  const allowed = job.audioOnly ? new Set(AUDIO_EXT) : new Set(VIDEO_EXT);
+  if (!allowed.has(extension)) return res.status(400).json({ error: 'The Windows helper uploaded an unsupported media format.' });
+  const target = path.join(job.dir, 'windows-result.' + extension);
+  const temporary = target + '.' + crypto.randomUUID() + '.part';
+  let received = 0;
+  const limiter = new Transform({
+    transform(chunk, _encoding, callback) {
+      received += chunk.length;
+      if (received > MAX_BYTES) return callback(new Error('Upload exceeded the 1 GB file limit.'));
+      callback(null, chunk);
+    }
+  });
+  try {
+    await pipeline(req, limiter, fs.createWriteStream(temporary, { flags: 'wx' }));
+    const stat = await fsp.stat(temporary);
+    if (!stat.isFile() || stat.size !== expectedBytes || stat.size < 1) throw new Error('The uploaded file size did not match its Content-Length.');
+    if (stat.size > MAX_BYTES) throw new Error('The uploaded file exceeds ViceClips’ 1 GB per-file limit.');
+    await fsp.rename(temporary, target);
+    job.filePath = target;
+    job.filename = filename || path.basename(target);
+    job.title = job.filename;
+    job.progress = 100;
+    job.stage = 'Completed';
+    job.message = 'Ready to download';
+    job.speedBytesPerSecond = null;
+    job.etaSeconds = null;
+    job.status = 'completed';
+    job.finishedAt = Date.now();
+    job.leaseAt = Date.now();
+    res.json({ ok: true, filename: job.filename, bytes: stat.size });
+  } catch (error) {
+    await fsp.rm(temporary, { force: true }).catch(() => {});
+    res.status(400).json({ error: error.message || 'The Windows upload failed.' });
+  }
+});
+
 app.post('/api/download',privateApi,async(req,res) => {
   try {
     if (req.body.rightsConfirmed !== true) throw new Error('Confirm that you own this media or have permission to download and edit it.');
@@ -344,7 +530,10 @@ app.post('/api/download',privateApi,async(req,res) => {
     const format = String(req.body.format || (audioOnly ? 'mp3' : 'mp4')).toLowerCase();
     if (!QUALITY[quality]) throw new Error('Choose a supported video quality.');
     if (audioOnly ? !AUDIO_EXT.includes(format) : !VIDEO_EXT.includes(format)) throw new Error('Choose a supported output format.');
-    if ([...jobs.values()].filter(j => j.status === 'downloading').length + queue.length >= MAX_ACTIVE + 5) return res.status(429).json({error:'The private download queue is full. Wait for a job to finish.'});
+    const engine = req.body.engine === 'windows' ? 'windows' : 'server';
+    if (engine === 'windows' && !onlineWindowsWorkers().length) return res.status(503).json({ error: 'The Windows helper is offline. Pair and start the helper on your Windows PC, then retry this download.' });
+    const waitingWindows = [...jobs.values()].filter(j => j.engine === 'windows' && ['queued', 'downloading'].includes(j.status)).length;
+    if ([...jobs.values()].filter(j => j.status === 'downloading' && j.engine !== 'windows').length + queue.length + waitingWindows >= MAX_ACTIVE + 5) return res.status(429).json({error:'The private download queue is full. Wait for a job to finish.'});
     const audioQuality = String(req.body.audioQuality || 'best');
     if (!['best', '320', '192', '128'].includes(audioQuality)) throw new Error('Choose a supported audio bitrate.');
     const options = {
@@ -361,8 +550,9 @@ app.post('/api/download',privateApi,async(req,res) => {
     const id = crypto.randomUUID();
     const dir = path.join(ROOT,id);
     await fsp.mkdir(dir,{recursive:true});
-    const job = {id,dir,url,mode:audioOnly?'audio':'video',audioOnly,quality,format,audioQuality,options,status:'queued',progress:0,title:'Preparing source',message:'Waiting in queue',createdAt:Date.now()};
-    jobs.set(id,job); queue.push(id); runNext();
+    const job = {id,dir,url,mode:audioOnly?'audio':'video',audioOnly,quality,format,audioQuality,options,engine,status:'queued',progress:0,title:'Preparing source',message:engine === 'windows' ? 'Waiting for Windows helper' : 'Waiting in queue',createdAt:Date.now()};
+    jobs.set(id,job);
+    if (engine === 'server') { queue.push(id); runNext(); }
     res.status(202).json({id,status:job.status});
   } catch(e) { apiError(res,e,400); }
 });
@@ -491,4 +681,6 @@ if (require.main === module) {
 app.locals.jobs = jobs;
 app.locals.clips = clips;
 app.locals.downloadTickets = downloadTickets;
+app.locals.windowsWorkers = windowsWorkers;
+app.locals.workerPairCodes = workerPairCodes;
 module.exports = app;
