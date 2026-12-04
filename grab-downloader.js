@@ -64,6 +64,7 @@ function buildYtDlpArgs(job, options = {}) {
 
   const args = [
     '--no-playlist',
+    '--force-ipv4',
     '--newline',
     '--progress',
     '--no-warnings',
