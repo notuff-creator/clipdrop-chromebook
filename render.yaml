@@ -11,6 +11,8 @@ services:
         value: production
       - key: VICECLIPS_PRIVATE_ACCESS_TOKEN
         generateValue: true
+      - key: VICECLIPS_WINDOWS_WORKER_TOKEN
+        generateValue: true
       - key: VICECLIPS_GUEST_ACCESS_CODE
         sync: false
       - key: FFMPEG_PATH

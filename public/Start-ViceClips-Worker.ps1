@@ -1,6 +1,8 @@
 # ViceClips Windows Download Helper
 # Windows 10/11 x64. No administrator rights required.
 # The helper polls ViceClips over HTTPS; it does not expose a port on your PC.
+# First run pairs the dedicated host and installs an automatic background task.
+param([switch]$Background)
 
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -11,13 +13,24 @@ $BinDir = Join-Path $AppDir 'bin'
 $JobsDir = Join-Path $AppDir 'jobs'
 $ConfigPath = Join-Path $AppDir 'worker.json'
 $TokenPath = Join-Path $AppDir 'worker-token.dpapi'
+$TaskName = 'ViceClips Windows Host'
+$InstalledScriptPath = Join-Path $AppDir 'Start-ViceClips-Worker.ps1'
+$LogPath = Join-Path $AppDir 'worker.log'
+$script:BackgroundMode = [bool]$Background
 $YtDlpPath = Join-Path $BinDir 'yt-dlp.exe'
 $DenoPath = Join-Path $BinDir 'deno.exe'
 $FfmpegPath = Join-Path $BinDir 'ffmpeg.exe'
 $FfprobePath = Join-Path $BinDir 'ffprobe.exe'
 
 function Write-Status([string]$Message) {
-    Write-Host ('[' + (Get-Date -Format 'HH:mm:ss') + '] ' + $Message)
+    $line = '[' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + '] ' + $Message
+    Write-Host $line
+    try {
+        if ((Test-Path -LiteralPath $LogPath) -and (Get-Item -LiteralPath $LogPath).Length -gt 5MB) {
+            Move-Item -LiteralPath $LogPath -Destination ($LogPath + '.previous') -Force
+        }
+        Add-Content -LiteralPath $LogPath -Value $line -Encoding UTF8
+    } catch { }
 }
 
 function Save-ProtectedToken([string]$Token) {
@@ -104,6 +117,26 @@ function Install-WorkerTools {
     Write-Status 'Downloader tools are ready.'
 }
 
+function Install-WorkerAutoStart {
+    if (-not $PSCommandPath) { throw 'The original helper script path could not be resolved.' }
+    New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
+    Copy-Item -LiteralPath $PSCommandPath -Destination $InstalledScriptPath -Force
+
+    $currentUser = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+    $powershellPath = Join-Path $PSHOME 'powershell.exe'
+    $arguments = '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $InstalledScriptPath + '" -Background'
+    $action = New-ScheduledTaskAction -Execute $powershellPath -Argument $arguments -WorkingDirectory $AppDir
+    # Interactive logon preserves this user's DPAPI token and normal outbound network access.
+    # Keep the Windows account signed in (the screen may be locked) for 24/7 operation.
+    $triggers = @((New-ScheduledTaskTrigger -AtLogOn -User $currentUser))
+    $principal = New-ScheduledTaskPrincipal -UserId $currentUser -LogonType Interactive -RunLevel Limited
+    $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+    $task = New-ScheduledTask -Action $action -Trigger $triggers -Principal $principal -Settings $settings
+    Register-ScheduledTask -TaskName $TaskName -InputObject $task -Force | Out-Null
+    Write-Status 'Automatic sign-in startup is installed. The worker restarts when this Windows account signs in and after failures.'
+    Start-ScheduledTask -TaskName $TaskName
+}
+
 function Connect-Worker {
     $script:WorkerToken = Read-ProtectedToken
     if ($script:WorkerToken) {
@@ -115,11 +148,17 @@ function Connect-Worker {
             Write-Status 'Saved pairing was rejected. A new pairing code is required.'
             $script:WorkerToken = ''
             Remove-Item -LiteralPath $TokenPath -Force -ErrorAction SilentlyContinue
+            if ($script:BackgroundMode) {
+                throw 'The saved Windows host pairing is no longer valid. Run the helper manually and pair this PC again.'
+            }
         }
     }
 
+    if ($script:BackgroundMode) {
+        throw 'The Windows host has not been paired yet. Run the helper manually once to complete pairing.'
+    }
     Write-Host ''
-    Write-Host 'Open ViceClips in your browser, choose Connect Windows PC, and copy the pairing code.'
+    Write-Host 'Open ViceClips in the website owner setup panel and copy the one-time pairing code.'
     $code = (Read-Host 'Enter the one-time pairing code').Trim().ToUpperInvariant()
     if ($code -notmatch '^[A-F0-9]{12}$') { throw 'The pairing code must contain 12 letters or numbers.' }
     $paired = Invoke-ViceClipsApi -Method 'POST' -Path '/api/worker/pair/exchange' -NoAuth -Body @{
@@ -211,7 +250,7 @@ function Invoke-DownloadJob($Job) {
     $lastProgressSent = [DateTime]::MinValue
 
     try {
-        Write-Status ('Downloading ' + [string]$Job.url)
+        Write-Status 'Starting a requested media download.'
         Send-JobProgress -JobId $jobId -Progress 1 -Stage 'Starting on Windows' -Message 'Connecting from this Windows PC'
         $arguments = Get-DownloadArguments -Job $Job -OutputTemplate $outputTemplate -PathFile $pathFile
         & $YtDlpPath @arguments 2>&1 | ForEach-Object {
@@ -297,9 +336,14 @@ try {
     Connect-Worker
     Install-WorkerTools
 
-    Write-Host ''
-    Write-Host 'ViceClips Windows helper is running. Keep this window open while downloading.'
-    Write-Host 'Press Ctrl+C to stop it. This PC will appear online in Clip Studio.'
+    if (-not $Background) {
+        Install-WorkerAutoStart
+        Write-Status 'The central Windows host is now installed as a background task.'
+        Write-Status 'You can close this PowerShell window. Website visitors do not need to install anything.'
+        exit 0
+    }
+
+    Write-Status 'ViceClips central Windows host is running in the background.'
     while ($true) {
         try {
             $null = Invoke-ViceClipsApi -Method 'POST' -Path '/api/worker/heartbeat'
@@ -315,9 +359,10 @@ try {
         }
     }
 } catch {
-    Write-Host ''
-    Write-Host ('ViceClips helper could not start: ' + $_.Exception.Message) -ForegroundColor Red
-    Write-Host 'Close this window after reading the message.'
-    Read-Host 'Press Enter to exit' | Out-Null
+    Write-Status ('ViceClips Windows host could not start: ' + $_.Exception.Message)
+    if (-not $Background) {
+        Write-Host 'See the message above, then close this window.'
+        Read-Host 'Press Enter to exit' | Out-Null
+    }
     exit 1
 }

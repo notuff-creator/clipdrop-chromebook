@@ -15,22 +15,24 @@ The ClipDrop Chromebook project has been repurposed as ViceClips. This repositor
 
 ## Architecture
 
-The website and authenticated queue run on Render. By default, Render can perform downloads itself. For a download from a Windows network, an optional Windows helper polls the website over HTTPS, runs yt-dlp locally, and uploads the finished media back to the same job. The helper makes outbound HTTPS requests only; it does not open a listening port or expose the PC to inbound connections. The ChromeOS website still needs no terminal or local software.
+The website and queue run on Render. One owner-controlled Windows PC is the central download host: it polls the website over HTTPS, runs yt-dlp locally, and uploads finished media back to the shared job. Every visitor automatically uses this same host. Visitors on Chromebooks or other devices do not install, pair, or activate anything. The Windows helper makes outbound HTTPS requests only; it does not open a listening port or expose the PC to inbound connections.
 
 
-## Optional Windows download helper
+## Always-on shared Windows host
 
-Use this when YouTube or another source blocks the Render server's network:
+Install this once on the single Windows PC that will act as the website's always-on shared download host:
 
-1. Open ViceClips on your Windows 10/11 64-bit PC and sign in.
-2. In Clip Studio, select **My Windows PC** under **Download engine**, then choose **Connect Windows PC**.
-3. Download the PowerShell helper shown in the pairing panel. The downloaded script is automatically pointed at the same ViceClips website you opened. The one-time code expires after five minutes. Download a fresh helper after switching between Render and Railway; it will ask you to pair with that host again.
-4. Open PowerShell in the folder where the script was downloaded and run:
+1. On that Windows 10/11 64-bit PC, sign in to ViceClips as the owner and open **Clip Studio → Owner setup · connect the central Windows PC**.
+2. Choose **Generate host pairing code**, then download the Windows host installer. The script is automatically configured for the exact ViceClips website you opened. The one-time code expires after five minutes.
+3. On the Windows PC, open PowerShell in the download folder and run:
    `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\Start-ViceClips-Worker.ps1`
-5. Enter the one-time pairing code. The helper downloads the official yt-dlp and Deno Windows executables plus an FFmpeg essentials build, stores them under your user profile, and starts polling for jobs.
-6. Keep the helper window open while using the Windows PC engine. Completed files are uploaded to the ViceClips workspace and appear in the normal queue and Clip Studio.
+4. Enter the pairing code once. The setup downloads yt-dlp, Deno, FFmpeg and FFprobe into your user profile, stores the worker credential with Windows DPAPI, and registers a hidden Windows Scheduled Task.
+5. The Scheduled Task starts automatically whenever this Windows account signs in, retries after failures, and reconnects to ViceClips. You can close the setup PowerShell window. Keep the Windows account signed in (you can lock the screen); after a full reboot, sign in once so the task starts.
+6. Keep this PC powered on, connected to the internet, and set Windows sleep to **Never**. If this PC is shut down, signed out, asleep, or offline, shared downloads pause until it is available again.
 
-The helper stores its worker token encrypted for the current Windows account using Windows DPAPI. It never receives the Render private access token and does not ask for Google cookies or account passwords. The helper is optional; selecting **ViceClips cloud server** keeps downloads on Render. A different local network may help when the cloud IP is blocked, but it cannot guarantee access if the source also blocks the Windows connection or requires sign-in. Use only media you own or are authorized to download and process. Uploading large files back to Render also uses your upload bandwidth and the workspace's temporary storage.
+After the owner sets this up, visitors simply open the website and sign in. Every download is routed to the same shared Windows host; no Chromebook or customer-side installer is needed.
+
+The helper stores its worker token encrypted for the current Windows account using Windows DPAPI. The hosting backend validates it against a separate persistent environment secret, so a website redeploy does not force the Windows PC to pair again. It never receives the Render private access token and does not ask for Google cookies or account passwords. A home or office network may have different source access from a cloud IP, but it cannot guarantee access if a platform blocks that network or requires sign-in. Use only media you own or are authorized to download and process. Uploading large files back to Render also uses your upload bandwidth and the workspace's temporary storage.
 
 ## Deploy
 
@@ -74,7 +76,7 @@ Uploaded files use the same temporary workspace storage and retention window as 
 - See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for yt-dlp, yt-dlp-ejs and dependency notices. The old Tyrrrz bridge source is retained in the repository as a legacy archive only; it is not built into or used by the production container.
 - Open-source licensing applies to the downloader software, not to videos. It does not grant permission to download, copy, edit or republish copyrighted content; use only media you own or are licensed to use.
 - A rights checkbox records your confirmation; it does not prove or create permission.
-- Jobs and files are held in temporary server storage and are cleared after the retention window or a restart.
+- Jobs and files are held in temporary server storage and are cleared after the retention window or a restart. The Windows host can reconnect after a restart, but an in-progress job may still need to be submitted again.
 - The invite code is for a small, trusted shared workspace. Everyone using it shares the same server queue and temporary job storage; browser-side history stays on each person's own browser. It is not separate customer accounts and does not provide per-user permissions, quotas or billing. Never share the Render private access token.
 - Automated tests verify the downloader runtime, installed YouTube JavaScript support, extractor availability and app pipeline. They do not guarantee that a real URL will download: external platforms can still block the server or change their extraction requirements.
 

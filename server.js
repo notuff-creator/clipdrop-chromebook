@@ -107,6 +107,31 @@ function windowsWorkerApi(req, res, next) {
   const authorization = String(req.get('Authorization') || '');
   const match = authorization.match(/^Bearer ([A-Za-z0-9_-]{32,})$/);
   if (!match) return res.status(401).json({ error: 'Windows helper is not paired. Pair it again from ViceClips.' });
+
+  // The central host uses a stable secret stored in the hosting provider's
+  // environment. Its registration is rebuilt on heartbeat after every deploy.
+  // This lets the owner PC reconnect automatically without re-pairing.
+  const persistentToken = String(process.env.VICECLIPS_WINDOWS_WORKER_TOKEN || '');
+  if (persistentToken.length >= 32 && tokenEqual(persistentToken, match[1])) {
+    const id = 'central-windows-host';
+    let worker = windowsWorkers.get(id);
+    if (!worker) {
+      worker = {
+        id,
+        name: String(process.env.VICECLIPS_WINDOWS_WORKER_NAME || 'Central Windows Host').slice(0, 48),
+        tokenHash: tokenHash(persistentToken),
+        lastSeen: 0,
+        createdAt: Date.now()
+      };
+      windowsWorkers.set(id, worker);
+    }
+    worker.lastSeen = Date.now();
+    req.worker = worker;
+    return next();
+  }
+
+  // Keep compatibility with already-paired temporary workers when the
+  // persistent central-host secret has not yet been configured.
   const digest = tokenHash(match[1]);
   let worker = null;
   for (const candidate of windowsWorkers.values()) {
@@ -446,9 +471,13 @@ app.post('/api/worker/pair/exchange', (req, res) => {
     return res.status(401).json({ error: 'Pairing code is invalid or expired. Generate a new code in ViceClips.' });
   }
   workerPairCodes.delete(codeHash);
-  const workerToken = crypto.randomBytes(32).toString('base64url');
-  const id = crypto.randomUUID();
-  const name = String(req.body.name || 'Windows PC').replace(/[^A-Za-z0-9 ._-]/g, '').trim().slice(0, 48) || 'Windows PC';
+  const persistentToken = String(process.env.VICECLIPS_WINDOWS_WORKER_TOKEN || '');
+  const hasPersistentToken = persistentToken.length >= 32;
+  const workerToken = hasPersistentToken ? persistentToken : crypto.randomBytes(32).toString('base64url');
+  const id = hasPersistentToken ? 'central-windows-host' : crypto.randomUUID();
+  const name = hasPersistentToken
+    ? String(process.env.VICECLIPS_WINDOWS_WORKER_NAME || 'Central Windows Host').slice(0, 48)
+    : (String(req.body.name || 'Windows PC').replace(/[^A-Za-z0-9 ._-]/g, '').trim().slice(0, 48) || 'Windows PC');
   windowsWorkers.set(id, { id, name, tokenHash: tokenHash(workerToken), lastSeen: now, createdAt: now });
   res.setHeader('Cache-Control', 'no-store');
   res.json({ workerId: id, workerToken, name });

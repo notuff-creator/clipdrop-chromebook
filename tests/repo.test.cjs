@@ -9,6 +9,8 @@ const { once } = require('node:events');
 const root = path.join(__dirname, '..');
 const TOKEN = 'viceclips-test-token-0123456789abcdef0123456789abcdef';
 process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN = TOKEN;
+const WINDOWS_WORKER_TOKEN = 'viceclips-central-windows-test-token-0123456789abcdef';
+process.env.VICECLIPS_WINDOWS_WORKER_TOKEN = WINDOWS_WORKER_TOKEN;
 const DEMO_GUEST_CODE = 'test-only-guest-code';
 process.env.VICECLIPS_GUEST_ACCESS_CODE = DEMO_GUEST_CODE;
 process.env.NODE_ENV = 'test';
@@ -140,6 +142,33 @@ test('a friend can open the workspace with the separate invite code', async () =
   assert.match(login.headers.get('set-cookie') || '', /SameSite=Strict/i);
   const protectedRoute = await call('/api/status/no-such-job', {headers: {Cookie: cookie}});
   assert.equal(protectedRoute.status, 404);
+});
+
+
+test('central Windows host can re-register after backend memory is cleared', async () => {
+  const codeResponse = await call('/api/worker/pair', {method:'POST', headers:auth()});
+  assert.equal(codeResponse.status, 200);
+  const {code} = await codeResponse.json();
+  const exchange = await call('/api/worker/pair/exchange', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({code,name:'Test host'})
+  });
+  assert.equal(exchange.status, 200);
+  const paired = await exchange.json();
+  assert.equal(paired.workerToken, WINDOWS_WORKER_TOKEN);
+  assert.equal(paired.name, 'Central Windows Host');
+
+  const heartbeat = () => call('/api/worker/heartbeat', {
+    method:'POST',
+    headers:{Authorization:'Bearer '+paired.workerToken}
+  });
+  assert.equal((await heartbeat()).status, 200);
+  app.locals.windowsWorkers.clear(); // simulate the in-memory registry being lost on redeploy
+  assert.equal((await heartbeat()).status, 200);
+  const status = await call('/api/worker/status', {headers:auth()});
+  assert.equal(status.status, 200);
+  assert.equal((await status.json()).online, true);
 });
 
 test('download endpoint requires explicit rights confirmation', async () => {
