@@ -63,7 +63,7 @@ jobs:
             --data '{"url":"https://youtube.com/watch?v=example","rightsConfirmed":true}')
           test "$http_code" = "401"
 
-          # Exercise the actual YouTube download API using the separate guest code.
+          # Exercise the actual YouTube download API using Blender Foundation's CC-BY Big Buck Bunny sample.
           guest_code='ci-guest-access-code-2026-only'
           login_status=$(curl --silent --show-error --output /tmp/viceclips-login.json --dump-header /tmp/viceclips-login.headers --write-out '%{http_code}' \
             -H 'Content-Type: application/json' \
@@ -75,7 +75,7 @@ jobs:
           download_status=$(curl --silent --show-error --output /tmp/viceclips-youtube-job.json --write-out '%{http_code}' \
             -H "Cookie: $session_cookie" -H 'Content-Type: application/json' \
             -X POST http://127.0.0.1:10000/api/download \
-            --data '{"url":"https://www.youtube.com/watch?v=DTi8wZ1a1TA","rightsConfirmed":true,"mode":"video","quality":"360","format":"mp4","embedThumbnail":false,"embedMetadata":false}')
+            --data '{"url":"https://www.youtube.com/watch?v=YE7VzlLtp-4","rightsConfirmed":true,"mode":"video","quality":"360","format":"mp4","embedThumbnail":false,"embedMetadata":false}')
           test "$download_status" = "202"
           job_id=$(node -e "const d=require('/tmp/viceclips-youtube-job.json'); if(!d.id) process.exit(1); process.stdout.write(d.id)")
           completed=0
