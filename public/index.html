@@ -616,6 +616,7 @@ async function restoreSession(){
   const response=await fetch('/api/session',{credentials:'same-origin'});
   const session=await response.json().catch(()=>({}));
   if(response.ok&&session.authenticated){
+   sessionStorage.removeItem('viceclips-token');
    backendAuthenticated=true;
    setServer(true,session.remembered?'Connected · remembered on this device':'Connected · browser session');
    return;
