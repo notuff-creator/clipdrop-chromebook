@@ -77,7 +77,7 @@ jobs:
           download_status=$(curl --silent --show-error --output /tmp/viceclips-youtube-job.json --write-out '%{http_code}' \
             -H "Cookie: $session_cookie" -H 'Content-Type: application/json' \
             -X POST http://127.0.0.1:10000/api/download \
-            --data '{"url":"https://www.youtube.com/watch?v=YE7VzlLtp-4","rightsConfirmed":true,"mode":"video","quality":"360","format":"mp4","embedThumbnail":false,"embedMetadata":false}')
+            --data '{"url":"https://www.youtube.com/watch?v=YE7VzlLtp-4","rightsConfirmed":true,"allowPipedFallback":true,"mode":"video","quality":"360","format":"mp4","embedThumbnail":false,"embedMetadata":false}')
           test "$download_status" = "202"
           job_id=$(node -e "const d=require('/tmp/viceclips-youtube-job.json'); if(!d.id) process.exit(1); process.stdout.write(d.id)")
           completed=0
@@ -94,7 +94,7 @@ jobs:
               job_error=$(node -e "const d=require('/tmp/viceclips-youtube-state.json'); process.stdout.write(d.error||'YouTube download failed')")
               printf '%s\n' "$job_error" >&2
               case "$job_error" in
-                "YouTube rejected requests from this hosting server with its anti-bot sign-in check."*)
+                "YouTube rejected requests from this hosting server with its anti-bot sign-in check."*|"YouTube rejected the direct server request."*|"YouTube blocked the direct request,"*)
                   youtube_blocked=1
                   break
                   ;;
