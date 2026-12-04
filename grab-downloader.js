@@ -111,7 +111,7 @@ function buildYtDlpArgs(job, options = {}) {
     args.push(
       '--verbose',
       '--extractor-args',
-      'youtube:player-client=mweb,tv,web_safari',
+      'youtube:player-client=mweb,android_vr,web_safari;player-skip=webpage',
       '--extractor-args',
       'youtubepot-bgutilscript:server_home=' + (options.potProviderHome || process.env.YTDLP_POT_PROVIDER_HOME || '/opt/bgutil-ytdlp-pot-provider/server')
     );
