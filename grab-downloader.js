@@ -113,7 +113,9 @@ function buildYtDlpArgs(job, options = {}) {
       '--extractor-args',
       'youtube:player_client=default;fetch_pot=always',
       '--extractor-args',
-      'youtubepot-bgutilscript:server_home=' + (options.potProviderHome || process.env.YTDLP_POT_PROVIDER_HOME || '/opt/bgutil-ytdlp-pot-provider/server')
+      'youtubepot-bgutilscript:server_home=' + (options.potProviderHome || process.env.YTDLP_POT_PROVIDER_HOME || '/opt/bgutil-ytdlp-pot-provider/server'),
+      '--extractor-args',
+      'youtubepot-wpc:browser_path=/usr/bin/chromium'
     );
   }
 
