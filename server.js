@@ -21,10 +21,12 @@ const clips = new Map();
 const downloadTickets = new Map();
 const windowsWorkers = new Map();
 const workerPairCodes = new Map();
+const uploadSessions = new Map();
 const workerPairAttempts = new Map();
 const queue = [];
 const MAX_ACTIVE = 1;
 const MAX_BYTES = Number(process.env.VICECLIPS_MAX_UPLOAD_BYTES) || (1024 * 1024 * 1024);
+const UPLOAD_CHUNK_BYTES = 4 * 1024 * 1024;
 const TTL_MS = 60 * 60 * 1000;
 const HOSTS = ['youtube.com','youtu.be','vimeo.com','dailymotion.com','soundcloud.com','tiktok.com','twitch.tv','kick.com'];
 const VIDEO_EXT = ['mp4','webm','mkv'];
@@ -206,6 +208,12 @@ function prune() {
   for (const [ticket, grant] of downloadTickets) if (grant.expiresAt <= now) downloadTickets.delete(ticket);
   for (const [codeHash, grant] of workerPairCodes) if (grant.expiresAt <= now) workerPairCodes.delete(codeHash);
   for (const [ip, attempt] of workerPairAttempts) if (now - attempt.startedAt > 5 * 60 * 1000) workerPairAttempts.delete(ip);
+  for (const [id, session] of uploadSessions) {
+    if (!session.uploading && now - session.createdAt > 30 * 60 * 1000) {
+      uploadSessions.delete(id);
+      if (session.dir) fsp.rm(session.dir, {recursive:true,force:true}).catch(() => {});
+    }
+  }
   for (const [id, j] of jobs) {
     if (now - j.createdAt > TTL_MS && j.status !== 'downloading') {
       if (j.dir) fsp.rm(j.dir, { recursive: true, force: true }).catch(() => {});
@@ -561,6 +569,102 @@ app.put('/api/worker/jobs/:id/file', windowsWorkerApi, async (req, res) => {
 });
 
 
+
+app.post('/api/imports', privateApi, async (req, res) => {
+  try {
+    const expectedBytes = Number(req.body.size);
+    if (!Number.isSafeInteger(expectedBytes) || expectedBytes < 12) return res.status(400).json({error:'Choose a video file that is at least 12 bytes.'});
+    if (expectedBytes > MAX_BYTES) return res.status(413).json({error:'This video exceeds ViceClips’ 1 GB per-file limit.'});
+    const filename = cleanUploadFilename(req.body.filename);
+    const extension = path.extname(filename).slice(1).toLowerCase();
+    const type = UPLOAD_TYPES[extension];
+    if (!type) return res.status(415).json({error:'Choose an MP4, WebM or MKV video file.'});
+    const mime = String(req.body.mime || '').toLowerCase().split(';')[0].trim();
+    if (mime && mime !== 'application/octet-stream' && !type.mime.includes(mime)) {
+      return res.status(415).json({error:'The selected file type does not match its .' + extension + ' extension.'});
+    }
+    const id = crypto.randomUUID();
+    const dir = path.join(ROOT, id);
+    await fsp.mkdir(dir, {recursive:true});
+    const temporary = path.join(dir, 'source.uploading');
+    await fsp.writeFile(temporary, Buffer.alloc(0), {flag:'wx'});
+    uploadSessions.set(id, {id,dir,temporary,filename,extension,signature:type.signature,expectedBytes,receivedBytes:0,createdAt:Date.now(),uploading:false});
+    res.status(201).json({id,chunkBytes:UPLOAD_CHUNK_BYTES,maxBytes:MAX_BYTES});
+  } catch (error) { apiError(res,error,400); }
+});
+app.put('/api/imports/:id/chunk', privateApi, async (req, res) => {
+  const session = uploadSessions.get(req.params.id);
+  if (!session) return res.status(404).json({error:'Upload session not found or expired. Start the import again.'});
+  const offset = Number(req.get('X-ViceClips-Upload-Offset'));
+  const chunkBytes = Number(req.get('Content-Length'));
+  if (session.uploading) return res.status(409).json({error:'A chunk is already being uploaded for this video.'});
+  if (!Number.isSafeInteger(offset) || offset !== session.receivedBytes) return res.status(409).json({error:'Upload chunk is out of order. Retry from the displayed progress.'});
+  if (!Number.isSafeInteger(chunkBytes) || chunkBytes < 1 || chunkBytes > UPLOAD_CHUNK_BYTES || offset + chunkBytes > session.expectedBytes) {
+    return res.status(413).json({error:'The upload chunk has an invalid size.'});
+  }
+  if (String(req.get('Content-Type') || '').toLowerCase().split(';')[0].trim() !== 'application/octet-stream') {
+    return res.status(415).json({error:'The video chunk had an unsupported content type.'});
+  }
+  session.uploading = true;
+  let received = 0;
+  const limiter = new Transform({
+    transform(chunk, _encoding, callback) {
+      received += chunk.length;
+      if (received > chunkBytes || received > UPLOAD_CHUNK_BYTES) return callback(new Error('The upload chunk exceeded its declared size.'));
+      callback(null, chunk);
+    }
+  });
+  try {
+    await pipeline(req, limiter, fs.createWriteStream(session.temporary, {flags:'r+',start:offset}));
+    if (received !== chunkBytes) throw new Error('The uploaded chunk size did not match its Content-Length.');
+    const stat = await fsp.stat(session.temporary);
+    if (stat.size !== offset + chunkBytes) throw new Error('The uploaded chunk was not written at the expected offset.');
+    session.receivedBytes = stat.size;
+    session.createdAt = Date.now();
+    res.json({ok:true,receivedBytes:session.receivedBytes,totalBytes:session.expectedBytes});
+  } catch (error) {
+    await fsp.truncate(session.temporary, offset).catch(() => {});
+    session.receivedBytes = offset;
+    if (!res.headersSent && !res.destroyed) res.status(400).json({error:error.message || 'The video chunk could not be uploaded.'});
+  } finally {
+    session.uploading = false;
+  }
+});
+app.post('/api/imports/:id/complete', privateApi, async (req, res) => {
+  const session = uploadSessions.get(req.params.id);
+  if (!session) return res.status(404).json({error:'Upload session not found or expired. Start the import again.'});
+  if (session.uploading) return res.status(409).json({error:'Wait for the current video chunk to finish.'});
+  if (session.receivedBytes !== session.expectedBytes) return res.status(409).json({error:'The video upload is incomplete. Continue uploading before finishing.'});
+  try {
+    if (!await hasSupportedVideoSignature(session.temporary, session.signature)) throw new Error('The file contents do not match a supported MP4, WebM or MKV video.');
+    await probeUploadedVideo(session.temporary);
+    const target = path.join(session.dir, 'source.' + session.extension);
+    await fsp.rename(session.temporary, target);
+    const now = Date.now();
+    const job = {
+      id:session.id, dir:session.dir, url:'Uploaded from this device', engine:'upload', sourceKind:'upload',
+      mode:'video', audioOnly:false, quality:'source', format:session.extension,
+      status:'completed', progress:100, title:session.filename, filename:session.filename, filePath:target,
+      message:'Imported and ready to edit', stage:'Completed', createdAt:session.createdAt, finishedAt:now
+    };
+    jobs.set(session.id, job);
+    uploadSessions.delete(session.id);
+    res.status(201).json({id:job.id,status:'completed',filename:job.filename,bytes:session.expectedBytes});
+  } catch (error) {
+    uploadSessions.delete(session.id);
+    await fsp.rm(session.dir,{recursive:true,force:true}).catch(() => {});
+    res.status(400).json({error:error.message || 'The video could not be verified.'});
+  }
+});
+app.delete('/api/imports/:id', privateApi, async (req, res) => {
+  const session = uploadSessions.get(req.params.id);
+  if (session && !session.uploading) {
+    uploadSessions.delete(req.params.id);
+    await fsp.rm(session.dir,{recursive:true,force:true}).catch(() => {});
+  }
+  res.status(204).end();
+});
+
 app.put('/api/import', privateApi, async (req, res) => {
   let dir = null;
   let temporary = null;
@@ -790,4 +894,6 @@ app.locals.downloadTickets = downloadTickets;
 app.locals.windowsWorkers = windowsWorkers;
 app.locals.workerPairCodes = workerPairCodes;
 app.locals.maxUploadBytes = MAX_BYTES;
+app.locals.uploadSessions = uploadSessions;
+app.locals.uploadChunkBytes = UPLOAD_CHUNK_BYTES;
 module.exports = app;
