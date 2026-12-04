@@ -16,8 +16,8 @@ test('Windows helper script and UI wiring exist',()=>{
  assert.match(helper,/viceclips-web-production\.up\.railway\.app/);
  assert.match(helper,/Do not silently reuse a saved URL from a previous host/);
  assert.match(helper,/Register-ScheduledTask/);
- assert.match(helper,/New-ScheduledTaskTrigger -AtStartup/);
- assert.match(helper,/New-ScheduledTaskPrincipal -UserId \$currentUser -LogonType S4U/);
+ assert.match(helper,/New-ScheduledTaskTrigger -AtLogOn -User \$currentUser/);
+ assert.match(helper,/New-ScheduledTaskPrincipal -UserId \$currentUser -LogonType Interactive/);
  assert.match(helper,/-Background/);
  assert.match(helper,/Start-ScheduledTask/);
  assert.match(html,/website owner's central Windows PC/);
