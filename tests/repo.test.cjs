@@ -63,6 +63,54 @@ test('download endpoints reject requests without the private token', async () =>
   assert.equal(response.status, 401);
 });
 
+test('Render key creates a secure remembered device session and can be revoked', async () => {
+  const before = await call('/api/session');
+  assert.equal(before.status, 200);
+  assert.equal((await before.json()).authenticated, false);
+
+  const rejected = await call('/api/session', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({token: 'not-the-render-key', remember: true})
+  });
+  assert.equal(rejected.status, 401);
+  assert.equal(rejected.headers.get('set-cookie'), null);
+
+  const login = await call('/api/session', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({token: TOKEN, remember: true})
+  });
+  assert.equal(login.status, 200);
+  const loginData = await login.json();
+  assert.equal(loginData.authenticated, true);
+  assert.equal(loginData.remembered, true);
+  assert.ok(loginData.expiresAt > Date.now());
+  const setCookie = login.headers.get('set-cookie') || '';
+  assert.match(setCookie, /viceclips_session=/);
+  assert.match(setCookie, /HttpOnly/i);
+  assert.match(setCookie, /Secure/i);
+  assert.match(setCookie, /SameSite=Strict/i);
+  assert.match(setCookie, /Max-Age=2592000/);
+  const cookie = setCookie.split(';')[0];
+
+  const restored = await call('/api/session', {headers: {Cookie: cookie}});
+  assert.equal(restored.status, 200);
+  const restoredData = await restored.json();
+  assert.equal(restoredData.authenticated, true);
+  assert.equal(restoredData.remembered, true);
+
+  const protectedConfig = await call('/api/config', {headers: {Cookie: cookie}});
+  assert.equal(protectedConfig.status, 200);
+
+  const disconnected = await call('/api/session', {method: 'DELETE', headers: {Cookie: cookie}});
+  assert.equal(disconnected.status, 204);
+  assert.match(disconnected.headers.get('set-cookie') || '', /Max-Age=0/);
+
+  const deniedAfterLogout = await call('/api/config');
+  assert.equal(deniedAfterLogout.status, 401);
+});
+
 test('download endpoint requires explicit rights confirmation', async () => {
   const response = await call('/api/download', {
     method: 'POST',
