@@ -11,13 +11,16 @@ const {
 
 test('Invidious parser accepts only HTTPS public-domain instance links', () => {
   const markdown = [
+    '## List of public Invidious Instances',
     '* [inv.nadeko.net](https://inv.nadeko.net) 🇨🇱',
     '* [invidious.nerdvpn.de](https://invidious.nerdvpn.de)',
     '* [yt.chocolatemoo53.com](https://yt.chocolatemoo53.com)',
     '* [bad](http://invidious.invalid)',
     '* [bad](https://example.com)',
     '* [onion](http://abc.onion)',
-    '* [bad port](https://inv.nadeko.net:8443)'
+    '* [bad port](https://inv.nadeko.net:8443)',
+    '### Tor Onion Services',
+    '* [inv.example.onion](http://inv.example.onion)'
   ].join('\n');
   assert.deepEqual(parseInvidiousInstances(markdown), [
     'https://inv.nadeko.net',
