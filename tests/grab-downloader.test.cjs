@@ -29,6 +29,9 @@ test('YouTube bot-check failures are reported as a hosting restriction without a
   assert.match(message, /not a URL error/i);
   assert.match(message, /does not collect or use Google account cookies/i);
   assert.doesNotMatch(message, /--cookies-from-browser|cookies\.txt/i);
+  const humanChallenge = cleanError('ERROR: [youtube] YE7VzlLtp-4: Sign in to confirm you\'re human. This helps protect our community from bots.');
+  assert.match(humanChallenge, /hosting server/i);
+  assert.match(humanChallenge, /does not collect or use Google account cookies/i);
 });
 
 test('rate-limit failures advise waiting rather than repeated retries', () => {

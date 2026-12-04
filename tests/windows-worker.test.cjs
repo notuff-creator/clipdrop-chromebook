@@ -10,4 +10,9 @@ test('Windows helper script and UI wiring exist',()=>{
  assert.match(helper,/worker-token\.dpapi/);
  assert.match(html,/id="downloadEngine"/);
  assert.match(html,/id="pairWindows"/);
+ assert.match(html,/id="downloadWindowsHelper"/);
+ assert.match(html,/window\.location\.origin/);
+ assert.match(html,/Windows helper downloaded for this ViceClips website/);
+ assert.match(helper,/viceclips-web-production\.up\.railway\.app/);
+ assert.match(helper,/Do not silently reuse a saved URL from a previous host/);
 });
