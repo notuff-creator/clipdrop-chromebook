@@ -6,7 +6,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "check": "node --check server.js && node --check piped-downloader.js && node --check public/service-worker.js",
+    "check": "node --check server.js && node --check piped-downloader.js && node --check invidious-downloader.js && node --check public/service-worker.js",
     "test": "node --test tests/*.test.cjs"
   },
   "dependencies": {
