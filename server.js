@@ -6,10 +6,13 @@ const os = require('os');
 const fs = require('fs');
 const fsp = require('fs/promises');
 const { spawn } = require('child_process');
+const { Readable, Transform } = require('stream');
+const { pipeline } = require('stream/promises');
 const dns = require('dns').promises;
 const net = require('net');
 const crypto = require('crypto');
 const { QUALITY, buildYtDlpArgs, cleanError, createProgressParser, readFinalPath } = require('./grab-downloader');
+const { PIPED_INSTANCE_LIST_URL, PIPED_FALLBACK_BASES, parsePipedInstances, choosePipedMuxedStream, choosePipedSplitStreams, streamExtension, safeVideoFilename } = require('./piped-downloader');
 
 const app = express();
 const PORT = Number(process.env.PORT) || 10000;
@@ -159,6 +162,267 @@ function runNext() {
   if (!j) return runNext();
   startJob(j);
 }
+
+let pipedInstancesCache = { expiresAt: 0, bases: [] };
+
+function isYouTubeUrl(raw) {
+  try {
+    const host = new URL(raw).hostname.toLowerCase().replace(/^www\./, '');
+    return host === 'youtube.com' || host.endsWith('.youtube.com') || host === 'youtu.be';
+  } catch {
+    return false;
+  }
+}
+
+function getYouTubeVideoId(raw) {
+  try {
+    const u = new URL(raw);
+    const host = u.hostname.toLowerCase().replace(/^www\./, '');
+    if (host === 'youtu.be') return u.pathname.split('/').filter(Boolean)[0] || null;
+    if (host !== 'youtube.com' && !host.endsWith('.youtube.com')) return null;
+    const queryId = u.searchParams.get('v');
+    if (queryId) return queryId;
+    const parts = u.pathname.split('/').filter(Boolean);
+    if (['embed', 'shorts', 'live', 'v'].includes(parts[0]) && parts[1]) return parts[1];
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+async function getPipedInstances() {
+  if (pipedInstancesCache.expiresAt > Date.now() && pipedInstancesCache.bases.length) {
+    return pipedInstancesCache.bases.slice();
+  }
+  let dynamic = [];
+  try {
+    const response = await fetch(PIPED_INSTANCE_LIST_URL, {
+      headers: { 'User-Agent': 'ViceClips/1.2 (+Piped public-instance directory)' },
+      signal: AbortSignal.timeout(7000),
+      redirect: 'follow'
+    });
+    if (response.ok) dynamic = parsePipedInstances(await response.text());
+  } catch (error) {
+    console.warn('[piped-fallback] official instance-list refresh failed: ' + String(error.message || error).slice(0, 180));
+  }
+  const bases = [...new Set([...dynamic, ...PIPED_FALLBACK_BASES])].slice(0, 8);
+  pipedInstancesCache = { expiresAt: Date.now() + 60 * 60 * 1000, bases };
+  return bases;
+}
+
+function pipedAllowedMediaHosts(apiBase, proxyUrl) {
+  const apiHost = new URL(apiBase).hostname.toLowerCase();
+  const hosts = [apiHost];
+  const stripped = apiHost
+    .replace(/^pipedapi(?:-[a-z0-9-]+)?\./, '')
+    .replace(/^piped-api\./, '')
+    .replace(/^api\./, '');
+  if (stripped && stripped !== apiHost) hosts.push(stripped);
+  if (proxyUrl) {
+    try {
+      const proxy = new URL(proxyUrl);
+      if (proxy.protocol === 'https:' && !proxy.username && !proxy.password && !proxy.port) {
+        hosts.push(proxy.hostname.toLowerCase());
+      }
+    } catch {
+      // A malformed proxy hint is ignored; the stream URL still needs a trusted host.
+    }
+  }
+  return [...new Set(hosts)];
+}
+
+async function assertPublicPipedMediaUrl(raw, allowedHosts) {
+  let url;
+  try { url = new URL(raw); } catch { throw new Error('The Piped instance returned an invalid media URL.'); }
+  if (url.protocol !== 'https:' || url.username || url.password || url.port || net.isIP(url.hostname)) {
+    throw new Error('The Piped media URL is not a public HTTPS address.');
+  }
+  const host = url.hostname.toLowerCase();
+  const allowed = (allowedHosts || []).some(known => host === known || host.endsWith('.' + known)) ||
+    host === 'googlevideo.com' || host.endsWith('.googlevideo.com');
+  if (!allowed) throw new Error('The Piped instance returned a media host outside its published proxy/CDN domains.');
+  let addresses;
+  try { addresses = await dns.lookup(host, { all: true }); } catch { throw new Error('The Piped media host could not be resolved.'); }
+  if (!addresses.length || addresses.some(item =>
+    (net.isIPv4(item.address) && privateIPv4(item.address)) ||
+    (net.isIPv6(item.address) && privateIPv6(item.address))
+  )) {
+    throw new Error('The Piped media host resolved to a non-public address and was blocked.');
+  }
+  return url.toString();
+}
+
+async function fetchPipedMediaResponse(raw, allowedHosts) {
+  let current = raw;
+  const signal = AbortSignal.timeout(15 * 60 * 1000);
+  for (let redirectCount = 0; redirectCount <= 4; redirectCount++) {
+    current = await assertPublicPipedMediaUrl(current, allowedHosts);
+    const response = await fetch(current, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (compatible; ViceClips/1.2)',
+        'Accept': '*/*'
+      },
+      signal,
+      redirect: 'manual'
+    });
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      const location = response.headers.get('location');
+      if (!location) throw new Error('The Piped media proxy returned an incomplete redirect.');
+      current = new URL(location, current).toString();
+      continue;
+    }
+    if (!response.ok) throw new Error('The Piped media proxy returned HTTP ' + response.status + '.');
+    if (!response.body) throw new Error('The Piped media proxy returned an empty response.');
+    return response;
+  }
+  throw new Error('The Piped media proxy returned too many redirects.');
+}
+
+async function downloadPipedStream(rawUrl, allowedHosts, filePath, job, stage, baseProgress, progressSpan) {
+  const response = await fetchPipedMediaResponse(rawUrl, allowedHosts);
+  const declaredLength = Number(response.headers.get('content-length')) || 0;
+  if (declaredLength > MAX_BYTES) {
+    await response.body.cancel().catch(() => {});
+    throw new Error('The Piped stream exceeds ViceClips’ 1 GB per-file limit.');
+  }
+  let received = 0;
+  const monitor = new Transform({
+    transform(chunk, encoding, callback) {
+      received += chunk.length;
+      if (received > MAX_BYTES) return callback(new Error('The Piped stream exceeds ViceClips’ 1 GB per-file limit.'));
+      if (declaredLength > 0) {
+        job.progress = Math.min(94, Math.round(baseProgress + (received / declaredLength) * progressSpan));
+      } else {
+        job.progress = Math.min(90, baseProgress + Math.round(received / (1024 * 1024 * 12)));
+      }
+      job.stage = stage;
+      job.message = 'Downloading through Piped media proxy (' + (received / 1048576).toFixed(1) + ' MB)';
+      callback(null, chunk);
+    }
+  });
+  const signal = AbortSignal.timeout(15 * 60 * 1000);
+  await pipeline(Readable.fromWeb(response.body), monitor, fs.createWriteStream(filePath), { signal });
+  const stat = await fsp.stat(filePath).catch(() => null);
+  if (!stat || !stat.isFile() || stat.size < 1) throw new Error('The Piped media proxy returned an empty file.');
+  if (stat.size > MAX_BYTES) throw new Error('The resulting file exceeds ViceClips’ 1 GB per-file limit.');
+  return stat;
+}
+
+async function muxPipedStreams(videoPath, audioPath, outputPath, format) {
+  const args = [
+    '-hide_banner', '-y',
+    '-i', videoPath,
+    '-i', audioPath,
+    '-map', '0:v:0',
+    '-map', '1:a:0',
+    '-c', 'copy'
+  ];
+  if (format === 'mp4') args.push('-movflags', '+faststart');
+  args.push(outputPath);
+  await new Promise((resolve, reject) => {
+    const child = spawn(process.env.FFMPEG_PATH || '/usr/bin/ffmpeg', args, { shell: false, stdio: ['ignore', 'ignore', 'pipe'] });
+    let tail = '';
+    child.stderr.on('data', chunk => { tail = (tail + chunk.toString('utf8')).slice(-1800); });
+    child.on('error', reject);
+    child.on('close', code => code === 0 ? resolve() : reject(new Error('FFmpeg could not join the Piped video and audio streams: ' + tail.trim().split(/\r?\n/).slice(-2).join(' ').slice(0, 260))));
+  });
+}
+
+async function resolvePipedYoutube(job, directError) {
+  if (!job.allowPipedFallback || job.audioOnly || !isYouTubeUrl(job.url)) return false;
+  const videoId = getYouTubeVideoId(job.url);
+  if (!videoId || !/^[\w-]{11}$/.test(videoId)) throw new Error('YouTube blocked the direct request, and ViceClips could not read a valid public video ID for Piped fallback.');
+  job.stage = 'Piped backup';
+  job.message = 'YouTube blocked this server. Trying an optional public Piped instance…';
+  job.progress = Math.max(job.progress || 0, 1);
+  const instances = await getPipedInstances();
+  let lastError = 'No public Piped instance returned a usable stream.';
+  for (const apiBase of instances) {
+    const apiHost = new URL(apiBase).hostname;
+    try {
+      const apiUrl = apiBase + '/streams/' + encodeURIComponent(videoId);
+      const response = await fetch(apiUrl, {
+        headers: { 'User-Agent': 'ViceClips/1.2', 'Accept': 'application/json' },
+        signal: AbortSignal.timeout(12000),
+        redirect: 'error'
+      });
+      if (!response.ok) throw new Error('Piped API returned HTTP ' + response.status + '.');
+      const data = await response.json();
+      if (!data || !Array.isArray(data.videoStreams) || !data.videoStreams.length) {
+        throw new Error('Piped did not return playable video streams.');
+      }
+      const allowedHosts = pipedAllowedMediaHosts(apiBase, data.proxyUrl);
+      const outputPath = path.join(job.dir, safeVideoFilename(data.title, videoId, job.format));
+      const muxed = choosePipedMuxedStream(data, job);
+      if (muxed) {
+        const sourceExtension = streamExtension(muxed, job.format);
+        const directPath = sourceExtension === job.format
+          ? outputPath
+          : path.join(job.dir, 'piped-source-' + videoId + '.' + sourceExtension);
+        job.stage = 'Piped backup';
+        job.message = 'Resolved a compatible stream from ' + apiHost;
+        await downloadPipedStream(muxed.url, allowedHosts, directPath, job, 'Downloading Piped backup', 8, 84);
+        if (directPath !== outputPath) {
+          job.stage = 'Finalizing Piped backup';
+          job.message = 'Converting stream to ' + job.format.toUpperCase();
+          await new Promise((resolve, reject) => {
+            const args = ['-hide_banner', '-y', '-i', directPath, '-c', 'copy'];
+            if (job.format === 'mp4') args.push('-movflags', '+faststart');
+            args.push(outputPath);
+            const child = spawn(process.env.FFMPEG_PATH || '/usr/bin/ffmpeg', args, { shell: false, stdio: ['ignore', 'ignore', 'pipe'] });
+            let tail = '';
+            child.stderr.on('data', chunk => { tail = (tail + chunk.toString('utf8')).slice(-1200); });
+            child.on('error', reject);
+            child.on('close', code => code === 0 ? resolve() : reject(new Error('FFmpeg could not convert the Piped stream: ' + tail.trim().slice(-220))));
+          });
+          await fsp.rm(directPath, { force: true }).catch(() => {});
+        }
+      } else {
+        const split = choosePipedSplitStreams(data, job);
+        if (!split) throw new Error('Piped returned no compatible combined or separate streams for the chosen format.');
+        const videoExt = streamExtension(split.video, job.format);
+        const audioExt = streamExtension(split.audio, job.format);
+        const videoPath = path.join(job.dir, 'piped-video-' + videoId + '.' + videoExt);
+        const audioPath = path.join(job.dir, 'piped-audio-' + videoId + '.' + audioExt);
+        try {
+          job.stage = 'Downloading Piped video';
+          await downloadPipedStream(split.video.url, allowedHosts, videoPath, job, 'Downloading Piped video', 5, 48);
+          job.stage = 'Downloading Piped audio';
+          await downloadPipedStream(split.audio.url, allowedHosts, audioPath, job, 'Downloading Piped audio', 54, 35);
+          job.stage = 'Finalizing Piped backup';
+          job.message = 'Joining the Piped video and audio streams';
+          await muxPipedStreams(videoPath, audioPath, outputPath, job.format);
+        } finally {
+          await Promise.all([
+            fsp.rm(videoPath, { force: true }).catch(() => {}),
+            fsp.rm(audioPath, { force: true }).catch(() => {})
+          ]);
+        }
+      }
+      const stat = await fsp.stat(outputPath).catch(() => null);
+      if (!stat || !stat.isFile() || stat.size < 1 || stat.size > MAX_BYTES) {
+        throw new Error('Piped fallback did not produce a valid file within ViceClips’ 1 GB limit.');
+      }
+      job.filePath = outputPath;
+      job.filename = path.basename(outputPath);
+      job.progress = 100;
+      job.stage = 'Completed';
+      job.message = 'Ready to download (Piped backup)';
+      job.speedBytesPerSecond = null;
+      job.etaSeconds = null;
+      job.status = 'completed';
+      job.finishedAt = Date.now();
+      console.info('[piped-fallback] completed via ' + apiHost + ' (' + Math.round(stat.size / 1048576) + ' MB)');
+      return true;
+    } catch (error) {
+      lastError = String(error && error.message || error).slice(0, 260);
+      console.warn('[piped-fallback] instance ' + apiHost + ' failed: ' + lastError);
+      await fsp.rm(path.join(job.dir, safeVideoFilename('piped-video', videoId, job.format)), { force: true }).catch(() => {});
+    }
+  }
+  throw new Error('YouTube rejected the direct server request. Piped backup also failed: ' + lastError + ' The backup sends this video ID to a public Piped instance; no Google account cookies are used.');
+}
+
 function startYtDlpJob(job) {
   job.status = 'downloading';
   job.stage = 'Starting';
@@ -231,8 +495,23 @@ function startYtDlpJob(job) {
     progress.parse(stderrBuffer);
 
     if (code !== 0) {
+      const directError = job.error || cleanError(stderrTail) || ('yt-dlp exited with code ' + code);
+      if (job.allowPipedFallback && !job.pipedFallbackAttempted && isYouTubeUrl(job.url) &&
+          /YouTube rejected requests from this hosting server with its anti-bot sign-in check/i.test(directError)) {
+        job.pipedFallbackAttempted = true;
+        try {
+          await resolvePipedYoutube(job, directError);
+          return runNext();
+        } catch (fallbackError) {
+          job.status = 'failed';
+          job.error = fallbackError.message || directError;
+          job.finishedAt = Date.now();
+          await fsp.rm(job.dir, { recursive: true, force: true }).catch(() => {});
+          return runNext();
+        }
+      }
       job.status = 'failed';
-      job.error = job.error || cleanError(stderrTail) || ('yt-dlp exited with code ' + code);
+      job.error = directError;
       job.finishedAt = Date.now();
       await fsp.rm(job.dir, { recursive: true, force: true }).catch(() => {});
       return runNext();
@@ -361,7 +640,7 @@ app.post('/api/download',privateApi,async(req,res) => {
     const id = crypto.randomUUID();
     const dir = path.join(ROOT,id);
     await fsp.mkdir(dir,{recursive:true});
-    const job = {id,dir,url,mode:audioOnly?'audio':'video',audioOnly,quality,format,audioQuality,options,status:'queued',progress:0,title:'Preparing source',message:'Waiting in queue',createdAt:Date.now()};
+    const job = {id,dir,url,mode:audioOnly?'audio':'video',audioOnly,quality,format,audioQuality,options,allowPipedFallback:req.body.allowPipedFallback === true,status:'queued',progress:0,title:'Preparing source',message:'Waiting in queue',createdAt:Date.now()};
     jobs.set(id,job); queue.push(id); runNext();
     res.status(202).json({id,status:job.status});
   } catch(e) { apiError(res,e,400); }
