@@ -89,7 +89,7 @@ function privateApi(req, res, next) {
   if (expected.length < 32) return res.status(503).json({ error: 'Private backend is not configured. Set VICECLIPS_PRIVATE_ACCESS_TOKEN in the hosting environment.' });
   const supplied = req.get('X-ViceClips-Private-Token') || '';
   const session = readSession(req, expected);
-  if (!tokenEqual(expected, supplied) && !session) return res.status(401).json({ error: 'Connect your private ViceClips server token in Settings.' });
+  if (!tokenEqual(expected, supplied) && !session) return res.status(401).json({ error: 'Enter the ViceClips workspace invite code to continue.' });
   next();
 }
 function privateIPv4(ip) {
@@ -285,9 +285,23 @@ app.get('/api/session',(req,res) => {
 
 app.post('/api/session',(req,res) => {
   const expected = process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN || '';
+  const inviteCode = process.env.VICECLIPS_GUEST_ACCESS_CODE || '';
   if (expected.length < 32) return res.status(503).json({ error: 'The private backend is not configured on Render.' });
-  const supplied = typeof req.body.token === 'string' ? req.body.token.trim() : '';
-  if (!tokenEqual(expected, supplied)) return res.status(401).json({ error: 'That Render access key is not valid. Check the value in Render Environment.' });
+  if (inviteCode && inviteCode.length < 12) {
+    return res.status(503).json({ error: 'Workspace invite access needs a code of at least 12 characters. Ask the owner to update Render Environment.' });
+  }
+
+  const suppliedToken = typeof req.body.token === 'string' ? req.body.token.trim() : '';
+  const suppliedCode = typeof req.body.accessCode === 'string' ? req.body.accessCode.trim() : '';
+  const ownerAuthenticated = tokenEqual(expected, suppliedToken);
+  const guestAuthenticated = inviteCode.length >= 12 && tokenEqual(inviteCode, suppliedCode);
+  if (!ownerAuthenticated && !guestAuthenticated) {
+    if (inviteCode.length < 12) {
+      return res.status(503).json({ error: 'Invite access is not configured yet. Ask the owner to add VICECLIPS_GUEST_ACCESS_CODE in Render Environment.' });
+    }
+    return res.status(401).json({ error: 'That workspace invite code is not correct.' });
+  }
+
   const remember = req.body.remember !== false;
   const session = makeSessionValue(expected, remember);
   res.setHeader('Set-Cookie', sessionCookieHeader(session.value, remember));
