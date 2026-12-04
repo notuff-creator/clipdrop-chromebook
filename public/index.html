@@ -527,7 +527,7 @@ body{
           <div id="workerPairPanel" hidden style="margin-top:10px;padding:12px;border:1px solid rgba(255,255,255,.12);border-radius:12px;background:rgba(255,255,255,.035)">
             <div class="small muted">ONE-TIME PAIRING CODE · EXPIRES IN 5 MINUTES</div>
             <div id="workerPairCode" style="font-size:22px;font-weight:800;letter-spacing:3px;margin:7px 0 10px"></div>
-            <a class="btn secondary" href="/Start-ViceClips-Worker.ps1" download style="display:block;text-align:center;text-decoration:none">↓ Download Windows helper</a>
+            <a class="btn secondary" id="downloadWindowsHelper" href="/Start-ViceClips-Worker.ps1" download style="display:block;text-align:center;text-decoration:none">↓ Download Windows helper</a>
             <p class="small muted" style="margin:9px 0 0">Open the downloaded script in PowerShell and enter this code. Keep the helper running while you download. It connects outward to ViceClips over HTTPS and does not open a port on your PC.</p>
           </div>
         </div>
@@ -729,6 +729,37 @@ $('pairWindows').addEventListener('click',async()=>{
  }catch(error){notify(error.message||'Could not create a pairing code.');}
  finally{button.disabled=false;button.textContent='Generate a new pairing code';}
 });
+
+$('downloadWindowsHelper').addEventListener('click',async(event)=>{
+ event.preventDefault();
+ const link=$('downloadWindowsHelper');
+ link.style.pointerEvents='none';
+ link.textContent='Preparing Windows helper…';
+ try{
+  const response=await fetch('/Start-ViceClips-Worker.ps1',{cache:'no-store'});
+  if(!response.ok)throw new Error('Could not download the Windows helper.');
+  let script=await response.text();
+  const serverUrl=window.location.origin.replace(/'/g,"''");
+  script=script.replace(/^\$DefaultServerUrl = '[^']*'$/m,"$DefaultServerUrl = '"+serverUrl+"'");
+  if(!script.includes("$DefaultServerUrl = '"+serverUrl+"'"))throw new Error('Could not configure the helper for this ViceClips website.');
+  const blob=new Blob([script],{type:'text/plain;charset=utf-8'});
+  const objectUrl=URL.createObjectURL(blob);
+  const download=document.createElement('a');
+  download.href=objectUrl;
+  download.download='Start-ViceClips-Worker.ps1';
+  document.body.appendChild(download);
+  download.click();
+  download.remove();
+  URL.revokeObjectURL(objectUrl);
+  notify('Windows helper downloaded for this ViceClips website.');
+ }catch(error){
+  notify(error.message||'Could not prepare the Windows helper.');
+ }finally{
+  link.textContent='↓ Download Windows helper';
+  link.style.pointerEvents='';
+ }
+});
+
 
 function addCompletedSource(item){
  if(item.mode!=='audio'&&item.jobId&&!sources.some(source=>source.id===item.jobId)){
