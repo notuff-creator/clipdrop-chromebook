@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const {
   buildYtDlpArgs,
+  cleanError,
   createProgressParser,
   readFinalPath
 } = require('../grab-downloader');
@@ -21,6 +22,21 @@ function videoJob(overrides = {}) {
     ...overrides
   };
 }
+
+test('YouTube bot-check failures are reported as a hosting restriction without asking for account cookies', () => {
+  const message = cleanError('ERROR: [youtube] YE7VzlLtp-4: Sign in to confirm you’re not a bot. This helps protect our community. Use --cookies-from-browser or --cookies for the authentication.');
+  assert.match(message, /hosting server/i);
+  assert.match(message, /not a URL error/i);
+  assert.match(message, /does not collect or use Google account cookies/i);
+  assert.doesNotMatch(message, /--cookies-from-browser|cookies\.txt/i);
+});
+
+test('rate-limit failures advise waiting rather than repeated retries', () => {
+  const message = cleanError('ERROR: [youtube] HTTP Error 429: Too Many Requests');
+  assert.match(message, /rate-limiting this server/i);
+  assert.match(message, /Wait before retrying/i);
+});
+
 
 test('video command uses Grab-style progress reporting and reliable final path output', () => {
   const pathFile = path.join(videoJob().dir, '.viceclips-final-path');
