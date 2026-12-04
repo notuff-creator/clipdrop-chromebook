@@ -126,7 +126,7 @@ function startYtDlpJob(job) {
   const consume = (stream, chunk) => {
     let buffer = stream === 'stdout' ? stdoutBuffer : stderrBuffer;
     buffer += chunk.toString('utf8');
-    const lines = buffer.split(/[\\r\\n]+/);
+    const lines = buffer.split(/[\r\n]+/);
     buffer = lines.pop() || '';
     for (const line of lines) progress.parse(line);
     if (stream === 'stdout') stdoutBuffer = buffer;
