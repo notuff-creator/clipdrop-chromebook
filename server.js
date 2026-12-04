@@ -32,11 +32,64 @@ function tokenEqual(a, b) {
   const bb = Buffer.from(b);
   return aa.length === bb.length && crypto.timingSafeEqual(aa, bb);
 }
+const SESSION_COOKIE = 'viceclips_session';
+const SESSION_REMEMBER_MS = 30 * 24 * 60 * 60 * 1000;
+const SESSION_TEMP_MS = 12 * 60 * 60 * 1000;
+
+function getCookie(req, name) {
+  const prefix = name + '=';
+  for (const part of String(req.headers.cookie || '').split(';')) {
+    const value = part.trim();
+    if (value.startsWith(prefix)) return value.slice(prefix.length);
+  }
+  return '';
+}
+
+function makeSessionValue(secret, remember) {
+  const expiresAt = Date.now() + (remember ? SESSION_REMEMBER_MS : SESSION_TEMP_MS);
+  const payload = Buffer.from(JSON.stringify({ exp: expiresAt, remembered: !!remember })).toString('base64url');
+  const signature = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
+  return { value: payload + '.' + signature, expiresAt };
+}
+
+function readSession(req, secret) {
+  if (!secret || secret.length < 32) return null;
+  const value = getCookie(req, SESSION_COOKIE);
+  const parts = value.split('.');
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
+  const expectedSignature = crypto.createHmac('sha256', secret).update(parts[0]).digest('base64url');
+  if (!tokenEqual(expectedSignature, parts[1])) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
+    if (!Number.isFinite(payload.exp) || payload.exp <= Date.now()) return null;
+    return { expiresAt: payload.exp, remembered: payload.remembered === true };
+  } catch {
+    return null;
+  }
+}
+
+function sessionCookieHeader(value, remember) {
+  const parts = [
+    SESSION_COOKIE + '=' + value,
+    'Path=/',
+    'HttpOnly',
+    'Secure',
+    'SameSite=Strict'
+  ];
+  if (remember) parts.push('Max-Age=' + Math.floor(SESSION_REMEMBER_MS / 1000));
+  return parts.join('; ');
+}
+
+function clearSessionCookie(res) {
+  res.setHeader('Set-Cookie', SESSION_COOKIE + '=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0');
+}
+
 function privateApi(req, res, next) {
   const expected = process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN || '';
   if (expected.length < 32) return res.status(503).json({ error: 'Private backend is not configured. Set VICECLIPS_PRIVATE_ACCESS_TOKEN in the hosting environment.' });
   const supplied = req.get('X-ViceClips-Private-Token') || '';
-  if (!tokenEqual(expected, supplied)) return res.status(401).json({ error: 'Connect your private ViceClips server token in Settings.' });
+  const session = readSession(req, expected);
+  if (!tokenEqual(expected, supplied) && !session) return res.status(401).json({ error: 'Connect your private ViceClips server token in Settings.' });
   next();
 }
 function privateIPv4(ip) {
@@ -218,6 +271,35 @@ function startJob(job) {
 }
 app.get('/api/health',(_req,res) => res.json({ok:true,service:'ViceClips',version:'1.2.0',downloader:'yt-dlp',ffmpeg:fs.existsSync(process.env.FFMPEG_PATH || '/usr/bin/ffmpeg'),ytdlp:fs.existsSync(process.env.YTDLP_PATH || '/opt/viceclips-venv/bin/yt-dlp'),deno:fs.existsSync(process.env.DENO_PATH || '/opt/viceclips-tools/deno'),privateApiConfigured:(process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN || '').length >= 32}));
 app.get('/api/config',(_req,res) => res.json({service:'ViceClips',version:'1.2.0',downloader:'yt-dlp',privateApiConfigured:(process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN || '').length >= 32,ytdlpConfigured:fs.existsSync(process.env.YTDLP_PATH || '/opt/viceclips-venv/bin/yt-dlp'),denoConfigured:fs.existsSync(process.env.DENO_PATH || '/opt/viceclips-tools/deno')}));
+
+app.get('/api/session',(req,res) => {
+  const expected = process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN || '';
+  const session = readSession(req, expected);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    authenticated: !!session,
+    remembered: !!(session && session.remembered),
+    expiresAt: session ? session.expiresAt : null
+  });
+});
+
+app.post('/api/session',(req,res) => {
+  const expected = process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN || '';
+  if (expected.length < 32) return res.status(503).json({ error: 'The private backend is not configured on Render.' });
+  const supplied = typeof req.body.token === 'string' ? req.body.token.trim() : '';
+  if (!tokenEqual(expected, supplied)) return res.status(401).json({ error: 'That Render access key is not valid. Check the value in Render Environment.' });
+  const remember = req.body.remember !== false;
+  const session = makeSessionValue(expected, remember);
+  res.setHeader('Set-Cookie', sessionCookieHeader(session.value, remember));
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ authenticated: true, remembered: remember, expiresAt: session.expiresAt });
+});
+
+app.delete('/api/session',(_req,res) => {
+  clearSessionCookie(res);
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(204).end();
+});
 
 app.post('/api/download',privateApi,async(req,res) => {
   try {
