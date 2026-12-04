@@ -229,9 +229,6 @@ app.post('/api/download',privateApi,async(req,res) => {
     if (!QUALITY[quality]) throw new Error('Choose a supported video quality.');
     if (audioOnly ? !AUDIO_EXT.includes(format) : !VIDEO_EXT.includes(format)) throw new Error('Choose a supported output format.');
     if ([...jobs.values()].filter(j => j.status === 'downloading').length + queue.length >= MAX_ACTIVE + 5) return res.status(429).json({error:'The private download queue is full. Wait for a job to finish.'});
-    const id = crypto.randomUUID();
-    const dir = path.join(ROOT,id);
-    await fsp.mkdir(dir,{recursive:true});
     const audioQuality = String(req.body.audioQuality || 'best');
     if (!['best', '320', '192', '128'].includes(audioQuality)) throw new Error('Choose a supported audio bitrate.');
     const options = {
@@ -242,6 +239,12 @@ app.post('/api/download',privateApi,async(req,res) => {
       subtitleLanguages: String(req.body.subtitleLanguages || 'en.*'),
       sponsorBlock: req.body.sponsorBlock === true
     };
+    if (options.writeSubtitles && !/^[\\w.*,-]{1,80}$/.test(options.subtitleLanguages)) {
+      throw new Error('Choose a valid subtitle language selection.');
+    }
+    const id = crypto.randomUUID();
+    const dir = path.join(ROOT,id);
+    await fsp.mkdir(dir,{recursive:true});
     const job = {id,dir,url,mode:audioOnly?'audio':'video',audioOnly,quality,format,audioQuality,options,status:'queued',progress:0,title:'Preparing source',message:'Waiting in queue',createdAt:Date.now()};
     jobs.set(id,job); queue.push(id); runNext();
     res.status(202).json({id,status:job.status});
