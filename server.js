@@ -444,7 +444,15 @@ app.get('/api/worker/status', privateApi, (_req, res) => {
   res.json({ online: online.length > 0, count: online.length, workers: online.map(worker => ({ id: worker.id, name: worker.name })) });
 });
 
-app.post('/api/worker/pair', privateApi, (_req, res) => {
+app.post('/api/worker/pair', privateApi, (req, res) => {
+  const ownerSetupCode = String(process.env.VICECLIPS_WINDOWS_WORKER_SETUP_CODE || '');
+  const suppliedSetupCode = typeof req.body.setupCode === 'string' ? req.body.setupCode.trim() : '';
+  if (ownerSetupCode.length < 32) {
+    return res.status(503).json({ error: 'Owner-only host setup is not configured on the server.' });
+  }
+  if (!tokenEqual(ownerSetupCode, suppliedSetupCode)) {
+    return res.status(403).json({ error: 'Only the website owner can pair the shared Windows host. Enter the separate owner setup code.' });
+  }
   const code = crypto.randomBytes(6).toString('hex').toUpperCase();
   const expiresAt = Date.now() + 5 * 60 * 1000;
   workerPairCodes.set(tokenHash(code), { expiresAt });

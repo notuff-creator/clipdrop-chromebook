@@ -539,7 +539,8 @@ body{
           <p class="small muted" style="margin:6px 0">Host status: <strong id="workerStatus">Checking shared host…</strong></p>
           <details style="margin-top:12px;padding:12px;border:1px solid rgba(255,255,255,.12);border-radius:12px;background:rgba(255,255,255,.035)">
             <summary style="cursor:pointer;color:#d9dce4;font-size:11px;font-weight:750">Owner setup · connect the central Windows PC</summary>
-            <p class="small muted" style="margin:10px 0">Only the website owner does this once on the dedicated Windows PC. The helper installs itself to start with Windows and reconnect automatically.</p>
+            <p class="small muted" style="margin:10px 0">Only the website owner does this once on the dedicated Windows PC. This separate setup code is not the normal workspace invite code.</p>
+            <div class="field"><label for="workerSetupCode">OWNER SETUP CODE</label><input class="input" id="workerSetupCode" type="password" placeholder="Enter your private owner setup code" autocomplete="off" spellcheck="false"></div>
             <button class="btn secondary" id="pairWindows" type="button" style="width:100%">Generate host pairing code</button>
             <div id="workerPairPanel" hidden style="margin-top:10px;padding:12px;border:1px solid rgba(255,255,255,.12);border-radius:12px;background:rgba(255,255,255,.035)">
               <div class="small muted">ONE-TIME PAIRING CODE · EXPIRES IN 5 MINUTES</div>
@@ -852,7 +853,10 @@ async function refreshWorkerStatus(){
 $('pairWindows').addEventListener('click',async()=>{
  const button=$('pairWindows');button.disabled=true;button.textContent='Generating code…';
  try{
-  const result=await api('/api/worker/pair');
+  const setupCode=$('workerSetupCode').value.trim();
+  if(setupCode.length<32)throw new Error('Enter the separate owner setup code first.');
+  const result=await api('/api/worker/pair',{setupCode});
+  $('workerSetupCode').value='';
   $('workerPairCode').textContent=result.code;
   $('workerPairPanel').hidden=false;
   $('workerStatus').textContent='Pairing code ready';

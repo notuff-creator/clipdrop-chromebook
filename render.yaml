@@ -13,6 +13,8 @@ services:
         generateValue: true
       - key: VICECLIPS_WINDOWS_WORKER_TOKEN
         generateValue: true
+      - key: VICECLIPS_WINDOWS_WORKER_SETUP_CODE
+        sync: false
       - key: VICECLIPS_GUEST_ACCESS_CODE
         sync: false
       - key: FFMPEG_PATH
