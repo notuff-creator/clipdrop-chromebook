@@ -88,6 +88,62 @@ jobs:
           test "$login_status" = "200"
           session_cookie=$(node -e "const fs=require('fs'); const line=fs.readFileSync('/tmp/viceclips-login.headers','utf8').split(/\\r?\\n/).find(x=>/^set-cookie: viceclips_session=/i.test(x)); if(!line) process.exit(1); process.stdout.write(line.slice(line.indexOf(':')+1).trim().split(';')[0])")
           test -n "$session_cookie"
+
+          # Exercise a real Chromebook-style chunked file import and FFmpeg vertical render inside the production container.
+          docker exec viceclips-smoke ffmpeg -hide_banner -loglevel error \
+            -f lavfi -i testsrc=size=320x240:rate=24 \
+            -f lavfi -i sine=frequency=1000:sample_rate=48000 \
+            -t 2 -c:v libx264 -pix_fmt yuv420p -c:a aac -movflags +faststart \
+            /tmp/chromebook-upload-test.mp4
+          docker cp viceclips-smoke:/tmp/chromebook-upload-test.mp4 /tmp/chromebook-upload-test.mp4
+          upload_size=$(stat -c%s /tmp/chromebook-upload-test.mp4)
+          curl --silent --show-error --fail -H "Cookie: $session_cookie" -H 'Content-Type: application/json' \
+            -X POST http://127.0.0.1:10000/api/imports \
+            --data "{\"filename\":\"chromebook-upload-test.mp4\",\"mime\":\"video/mp4\",\"size\":$upload_size}" \
+            --output /tmp/viceclips-upload-session.json
+          upload_id=$(node -e "const d=require('/tmp/viceclips-upload-session.json'); if(!d.id) process.exit(1); process.stdout.write(d.id)")
+          curl --silent --show-error --fail -H "Cookie: $session_cookie" -H 'Content-Type: application/octet-stream' \
+            -H 'X-ViceClips-Upload-Offset: 0' -X PUT \
+            --data-binary @/tmp/chromebook-upload-test.mp4 \
+            "http://127.0.0.1:10000/api/imports/$upload_id/chunk" \
+            --output /tmp/viceclips-upload-chunk.json
+          curl --silent --show-error --fail -H "Cookie: $session_cookie" -H 'Content-Type: application/json' \
+            -X POST "http://127.0.0.1:10000/api/imports/$upload_id/complete" \
+            --output /tmp/viceclips-upload-complete.json
+          uploaded_job_id=$(node -e "const d=require('/tmp/viceclips-upload-complete.json'); if(d.status!=='completed'||!d.id) process.exit(1); process.stdout.write(d.id)")
+          curl --silent --show-error --fail -H "Cookie: $session_cookie" -H 'Content-Type: application/json' \
+            -X POST http://127.0.0.1:10000/api/clip \
+            --data "{\"sourceId\":\"$uploaded_job_id\",\"start\":0,\"end\":2}" \
+            --output /tmp/viceclips-upload-clip.json
+          clip_id=$(node -e "const d=require('/tmp/viceclips-upload-clip.json'); if(!d.id) process.exit(1); process.stdout.write(d.id)")
+          clip_completed=0
+          for attempt in $(seq 1 30); do
+            curl --silent --show-error --fail -H "Cookie: $session_cookie" \
+              "http://127.0.0.1:10000/api/clip/$clip_id" --output /tmp/viceclips-upload-clip-state.json
+            clip_state=$(node -e "const d=require('/tmp/viceclips-upload-clip-state.json'); process.stdout.write(d.status||'unknown')")
+            if [ "$clip_state" = "completed" ]; then
+              clip_completed=1
+              break
+            fi
+            if [ "$clip_state" = "failed" ]; then
+              node -e "const d=require('/tmp/viceclips-upload-clip-state.json'); console.error(d.error||'Uploaded video clip render failed')"
+              exit 1
+            fi
+            sleep 1
+          done
+          test "$clip_completed" = "1"
+          curl --silent --show-error --fail -H "Cookie: $session_cookie" -H 'Content-Type: application/json' \
+            -X POST "http://127.0.0.1:10000/api/clip/$clip_id/file-ticket" \
+            --output /tmp/viceclips-upload-clip-ticket.json
+          clip_file_url=$(node -e "const d=require('/tmp/viceclips-upload-clip-ticket.json'); if(!d.url) process.exit(1); process.stdout.write(d.url)")
+          curl --silent --show-error --fail "http://127.0.0.1:10000$clip_file_url" --output /tmp/viceclips-upload-rendered.mp4
+          test -s /tmp/viceclips-upload-rendered.mp4
+          docker cp /tmp/viceclips-upload-rendered.mp4 viceclips-smoke:/tmp/viceclips-upload-rendered.mp4
+          upload_probe=$(docker exec viceclips-smoke ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height -of json /tmp/viceclips-upload-rendered.mp4)
+          printf '%s' "$upload_probe" | grep -q '"codec_name"'
+          printf '%s' "$upload_probe" | grep -q '"width": 1080'
+          printf '%s' "$upload_probe" | grep -q '"height": 1920'
+          echo "Chromebook chunked upload, FFprobe validation, Clip Studio source registration, FFmpeg render and final MP4 verification passed."
           download_status=$(curl --silent --show-error --output /tmp/viceclips-youtube-job.json --write-out '%{http_code}' \
             -H "Cookie: $session_cookie" -H 'Content-Type: application/json' \
             -X POST http://127.0.0.1:10000/api/download \
