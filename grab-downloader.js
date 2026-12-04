@@ -95,6 +95,10 @@ function buildYtDlpArgs(job, options = {}) {
     '5',
     '--js-runtimes',
     'deno:' + options.denoPath,
+    '--extractor-args',
+    'youtube:player-client=mweb,tv,web_safari',
+    '--extractor-args',
+    'youtubepot-bgutilscript:server_home=' + (options.potProviderHome || process.env.YTDLP_POT_PROVIDER_HOME || '/opt/bgutil-ytdlp-pot-provider/server'),
     '--output',
     path.join(job.dir, '%(title).120B [%(id)s].%(ext)s')
   ];
