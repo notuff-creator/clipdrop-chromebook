@@ -629,7 +629,7 @@ async function processItem(item){
  item.status='downloading';save();
  while(true){
   const state=await api('/api/status/'+encodeURIComponent(item.jobId),undefined,'GET');
-  item.progress=Number(state.progress)||0;const details=[state.stage||state.message||''];const speed=Number(state.speedBytesPerSecond)||0;const eta=Number(state.etaSeconds);if(speed>0)details.push((speed/1048576).toFixed(1)+' MB/s');if(Number.isFinite(eta)&&eta>=0)details.push(Math.ceil(eta)+'s left');item.message=details.filter(Boolean).join(' · ');
+  item.progress=Number(state.progress)||0;const details=[state.stage||state.message||''];const speed=Number(state.speedBytesPerSecond)||0;const eta=state.etaSeconds===null||state.etaSeconds===undefined?NaN:Number(state.etaSeconds);if(speed>0)details.push((speed/1048576).toFixed(1)+' MB/s');if(Number.isFinite(eta)&&eta>=0)details.push(Math.ceil(eta)+'s left');item.message=details.filter(Boolean).join(' · ');
   if(state.status==='completed'){
    item.status='completed';item.progress=100;item.filename=state.filename||'download';
    addCompletedSource(item);save();return;
