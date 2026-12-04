@@ -60,4 +60,4 @@ COPY package.json ./
 RUN npm install --omit=dev
 COPY . .
 EXPOSE 10000
-CMD ["xvfb-run", "-a", "-s", "-screen 0 1280x800x24", "npm", "start"]
+CMD ["npm", "start"]
