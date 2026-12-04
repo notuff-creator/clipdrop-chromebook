@@ -179,10 +179,17 @@ function startYtDlpJob(job) {
 
   const forwardYtDlpDiagnostics = chunk => {
     diagnosticBuffer += chunk.toString('utf8');
-    const lines = diagnosticBuffer.split(/[\\r\\n]+/);
+    const lines = diagnosticBuffer.split('\n');
     diagnosticBuffer = lines.pop() || '';
-    for (const line of lines) {
-      if (/\\[youtube\\].*(?:PO Token Providers|Generating a .*PO Token|LOGIN_REQUIRED|Sign in to confirm)/i.test(line)) {
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      const isYouTube = line.includes('[youtube]');
+      const isUsefulDiagnostic =
+        line.includes('PO Token Providers') ||
+        (line.includes('Generating a ') && line.includes('PO Token')) ||
+        line.includes('LOGIN_REQUIRED') ||
+        line.includes('Sign in to confirm');
+      if (isYouTube && isUsefulDiagnostic) {
         console.info('[yt-dlp:' + job.id + '] ' + line.slice(0, 700));
       }
     }
