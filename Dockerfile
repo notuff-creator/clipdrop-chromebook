@@ -9,7 +9,7 @@ ENV NODE_ENV=production \
     PATH="/opt/viceclips-venv/bin:/opt/viceclips-tools:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates curl unzip ffmpeg python3 python3-venv \
+    ca-certificates curl unzip ffmpeg python3 python3-venv chromium xvfb xauth \
     && rm -rf /var/lib/apt/lists/*
 
 # yt-dlp and yt-dlp-ejs use the Unlicense. Pin wheel hashes for reproducible builds.
@@ -27,6 +27,7 @@ RUN set -eux; \
     printf '%s  %s\n' 'a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e' '/tmp/viceclips-wheels/pycparser-3.12-py3-none-any.whl' | sha256sum -c -; \
     printf '%s  %s\n' '42d35340cc5b9ba78e818ddbff0c5b1c2b779de448a340fd1b989f5fa8670e1b' '/tmp/viceclips-wheels/certifi-2026.10.19-py3-none-any.whl' | sha256sum -c -; \
     /opt/viceclips-venv/bin/pip install --no-deps /tmp/viceclips-wheels/*.whl; \
+    /opt/viceclips-venv/bin/pip install --no-cache-dir yt-dlp-getpot-wpc==1.1.2; \
     rm -rf /tmp/viceclips-wheels; \
     curl -fsSL https://github.com/denoland/deno/releases/download/v2.9.8/deno-x86_64-unknown-linux-gnu.zip -o /tmp/deno.zip; \
     printf '%s  %s\n' 'e890975bc2549807bbcc0b584ffafda72cc7c93349dd99c80483dd784f6c4609' '/tmp/deno.zip' | sha256sum -c -; \
@@ -41,6 +42,9 @@ RUN set -eux; \
     cd /; rm -f /tmp/bgutil-pot.tar.gz; \
     /opt/viceclips-venv/bin/yt-dlp --version | grep -Fx '2026.11.23'; \
     /opt/viceclips-venv/bin/python -c 'import yt_dlp_plugins.extractor.getpot_bgutil as p; assert p.__version__ == "2.0.2"; print("BgUtils PO-token plugin " + p.__version__)'; \
+    /opt/viceclips-venv/bin/python -c 'import yt_dlp_plugins.extractor.getpot_wpc as p; assert p.__version__ == "1.1.2"; print("WebPoClient PO-token plugin " + p.__version__)'; \
+    chromium --version; \
+    command -v xvfb-run; \
     test -s /opt/bgutil-ytdlp-pot-provider/server/src/generate_once.ts; \
     /opt/viceclips-venv/bin/python -c 'from importlib.metadata import version; assert version("yt-dlp-ejs") == "0.8.0"; print("yt-dlp-ejs " + version("yt-dlp-ejs"))'; \
     /opt/viceclips-venv/bin/python -c 'import certifi, cffi, curl_cffi, pycparser; print("curl_cffi " + curl_cffi.__version__)'; \
@@ -56,4 +60,4 @@ COPY package.json ./
 RUN npm install --omit=dev
 COPY . .
 EXPOSE 10000
-CMD ["npm", "start"]
+CMD ["xvfb-run", "-a", "-s", "-screen 0 1280x800x24", "npm", "start"]
