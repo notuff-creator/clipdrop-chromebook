@@ -52,11 +52,36 @@ function getCookie(req, name) {
   return '';
 }
 
-function makeSessionValue(secret, remember) {
+function makeSessionValue(secret, remember, role = 'customer') {
   const expiresAt = Date.now() + (remember ? SESSION_REMEMBER_MS : SESSION_TEMP_MS);
-  const payload = Buffer.from(JSON.stringify({ exp: expiresAt, remembered: !!remember })).toString('base64url');
+  const safeRole = role === 'owner' ? 'owner' : 'customer';
+  const payload = Buffer.from(JSON.stringify({ exp: expiresAt, remembered: !!remember, role: safeRole })).toString('base64url');
   const signature = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
-  return { value: payload + '.' + signature, expiresAt };
+  return { value: payload + '.' + signature, expiresAt, role: safeRole };
+}
+
+function makeCustomerRedirectTicket(secret) {
+  if (typeof secret !== 'string' || secret.length < 12) return '';
+  const payload = Buffer.from(JSON.stringify({
+    role: 'customer',
+    exp: Date.now() + 2 * 60 * 1000
+  })).toString('base64url');
+  const signature = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
+  return payload + '.' + signature;
+}
+
+function verifyCustomerRedirectTicket(ticket, secret) {
+  if (typeof ticket !== 'string' || typeof secret !== 'string' || secret.length < 12) return false;
+  const parts = ticket.split('.');
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return false;
+  const signature = crypto.createHmac('sha256', secret).update(parts[0]).digest('base64url');
+  if (!tokenEqual(signature, parts[1])) return false;
+  try {
+    const payload = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
+    return payload.role === 'customer' && Number.isFinite(payload.exp) && payload.exp > Date.now();
+  } catch {
+    return false;
+  }
 }
 
 function readSession(req, secret) {
@@ -69,7 +94,12 @@ function readSession(req, secret) {
   try {
     const payload = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
     if (!Number.isFinite(payload.exp) || payload.exp <= Date.now()) return null;
-    return { expiresAt: payload.exp, remembered: payload.remembered === true };
+    return {
+      expiresAt: payload.exp,
+      remembered: payload.remembered === true,
+      // Pre-role sessions are treated as customer sessions, not owner sessions.
+      role: payload.role === 'owner' ? 'owner' : 'customer'
+    };
   } catch {
     return null;
   }
@@ -396,39 +426,63 @@ app.get('/api/config',(_req,res) => res.json({service:'ViceClips',version:'1.2.0
 
 app.get('/api/session',(req,res) => {
   const expected = process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN || '';
+  const inviteCode = process.env.VICECLIPS_GUEST_ACCESS_CODE || '';
   const session = readSession(req, expected);
+  const publicAppUrl = String(process.env.VICECLIPS_PUBLIC_APP_URL || '').trim();
+  const redirectTicket = session && session.role === 'customer' && publicAppUrl
+    ? makeCustomerRedirectTicket(inviteCode)
+    : '';
   res.setHeader('Cache-Control', 'no-store');
   res.json({
     authenticated: !!session,
     remembered: !!(session && session.remembered),
-    expiresAt: session ? session.expiresAt : null
+    role: session ? session.role : null,
+    expiresAt: session ? session.expiresAt : null,
+    ...(redirectTicket ? { redirectUrl: publicAppUrl, redirectTicket } : {})
   });
 });
 
 app.post('/api/session',(req,res) => {
   const expected = process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN || '';
   const inviteCode = process.env.VICECLIPS_GUEST_ACCESS_CODE || '';
-  if (expected.length < 32) return res.status(503).json({ error: 'The private backend is not configured on Render.' });
+  const ownerSetupCode = process.env.VICECLIPS_WINDOWS_WORKER_SETUP_CODE || '';
+  if (expected.length < 32) return res.status(503).json({ error: 'The private backend is not configured on the hosting service.' });
   if (inviteCode && inviteCode.length < 12) {
-    return res.status(503).json({ error: 'Workspace invite access needs a code of at least 12 characters. Ask the owner to update Render Environment.' });
+    return res.status(503).json({ error: 'Workspace invite access needs a code of at least 12 characters. Ask the owner to update the hosting environment.' });
   }
 
   const suppliedToken = typeof req.body.token === 'string' ? req.body.token.trim() : '';
   const suppliedCode = typeof req.body.accessCode === 'string' ? req.body.accessCode.trim() : '';
-  const ownerAuthenticated = tokenEqual(expected, suppliedToken);
+  const suppliedTicket = typeof req.body.redirectTicket === 'string' ? req.body.redirectTicket.trim() : '';
+  const ticketAuthenticated = !!suppliedTicket && verifyCustomerRedirectTicket(suppliedTicket, inviteCode);
+  const ownerAuthenticated = tokenEqual(expected, suppliedToken) ||
+    (ownerSetupCode.length >= 32 && tokenEqual(ownerSetupCode, suppliedCode));
   const guestAuthenticated = inviteCode.length >= 12 && tokenEqual(inviteCode, suppliedCode);
-  if (!ownerAuthenticated && !guestAuthenticated) {
+
+  if (!ownerAuthenticated && !guestAuthenticated && !ticketAuthenticated) {
     if (inviteCode.length < 12) {
-      return res.status(503).json({ error: 'Invite access is not configured yet. Ask the owner to add VICECLIPS_GUEST_ACCESS_CODE in Render Environment.' });
+      return res.status(503).json({ error: 'Invite access is not configured yet. Ask the owner to add VICECLIPS_GUEST_ACCESS_CODE in the hosting environment.' });
     }
-    return res.status(401).json({ error: 'That workspace invite code is not correct.' });
+    return res.status(401).json({ error: 'That owner or customer code is not correct.' });
   }
 
+  const role = ownerAuthenticated ? 'owner' : 'customer';
   const remember = req.body.remember !== false;
-  const session = makeSessionValue(expected, remember);
+  const session = makeSessionValue(expected, remember, role);
   res.setHeader('Set-Cookie', sessionCookieHeader(session.value, remember));
   res.setHeader('Cache-Control', 'no-store');
-  res.json({ authenticated: true, remembered: remember, expiresAt: session.expiresAt });
+
+  const publicAppUrl = String(process.env.VICECLIPS_PUBLIC_APP_URL || '').trim();
+  const redirectTicket = role === 'customer' && publicAppUrl
+    ? makeCustomerRedirectTicket(inviteCode)
+    : '';
+  res.json({
+    authenticated: true,
+    remembered: remember,
+    role,
+    expiresAt: session.expiresAt,
+    ...(redirectTicket ? { redirectUrl: publicAppUrl, redirectTicket } : {})
+  });
 });
 
 app.delete('/api/session',(_req,res) => {

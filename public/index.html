@@ -537,7 +537,7 @@ body{
           <input type="hidden" id="downloadEngine" value="windows">
           <p class="small muted" style="margin:6px 0">All visitors use the website owner's central Windows PC. Nothing needs to be installed or activated on your Chromebook.</p>
           <p class="small muted" style="margin:6px 0">Host status: <strong id="workerStatus">Checking shared host…</strong></p>
-          <details style="margin-top:12px;padding:12px;border:1px solid rgba(255,255,255,.12);border-radius:12px;background:rgba(255,255,255,.035)">
+          <details id="ownerSetupDetails" style="margin-top:12px;padding:12px;border:1px solid rgba(255,255,255,.12);border-radius:12px;background:rgba(255,255,255,.035)">
             <summary style="cursor:pointer;color:#d9dce4;font-size:11px;font-weight:750">Owner setup · connect the central Windows PC</summary>
             <p class="small muted" style="margin:10px 0">Only the website owner does this once on the dedicated Windows PC. This separate setup code is not the normal workspace invite code.</p>
             <div class="field"><label for="workerSetupCode">OWNER SETUP CODE</label><input class="input" id="workerSetupCode" type="password" placeholder="Enter your private owner setup code" autocomplete="off" spellcheck="false"></div>
@@ -633,13 +633,13 @@ body{
 <div class="access-gate" id="accessGate" role="dialog" aria-modal="true" aria-labelledby="accessTitle">
   <form class="access-card" id="accessForm">
     <div class="access-brand"><img src="/icons/viceclips.svg" alt=""><div>VICECLIPS <span>CREATOR STUDIO</span></div></div>
-    <div class="eyebrow">INVITE-ONLY WORKSPACE</div>
-    <h1 id="accessTitle">Good to see you.</h1>
-    <p>Enter the workspace invite code shared by the owner. Your access stays on this browser for up to 30 days.</p>
-    <div class="field"><label for="accessCode">WORKSPACE INVITE CODE</label><input class="input" id="accessCode" type="password" autocomplete="current-password" minlength="12" required placeholder="Enter your invite code"></div>
+    <div class="eyebrow">OWNER & CUSTOMER ACCESS</div>
+    <h1 id="accessTitle">Welcome to ViceClips.</h1>
+    <p>Use your private owner code to open the owner dashboard, or your customer code to continue to the public studio. Access can be remembered on this device for 30 days.</p>
+    <div class="field"><label for="accessCode">ACCESS CODE</label><input class="input" id="accessCode" type="password" autocomplete="current-password" minlength="12" required placeholder="Enter your owner or customer code"></div>
     <label class="check"><input type="checkbox" id="rememberAccess" checked><span>Remember this device for 30 days</span></label>
     <button class="btn" id="accessSubmit" type="submit">Open ViceClips <span aria-hidden="true">→</span></button>
-    <p class="access-foot" id="accessMessage" role="status" aria-live="polite">Your invite code is separate from the Render server key.</p>
+    <p class="access-foot" id="accessMessage" role="status" aria-live="polite">Owner code opens the private dashboard. Customer code opens the public app.</p>
   </form>
 </div>
 <div class="toast" id="toast"></div>
@@ -674,26 +674,52 @@ document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',(
 document.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.go)));
 async function api(path,body,method){const response=await fetch(path,{method:method||'POST',headers:headers(),credentials:'same-origin',body:body===undefined?undefined:JSON.stringify(body)});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||('Request failed ('+response.status+')'));return data;}
 function setServer(ok,label){$('serverDot').style.background=ok?'#d7dbe4':'#9b7280';$('serverState').textContent=label;$('topServer').textContent=ok?'Workspace ready':'Workspace locked';}
-function unlockApp(){
+function makePublicRedirectUrl(base,ticket){
+ const target=new URL(base,window.location.href);
+ target.hash='vc_ticket='+encodeURIComponent(ticket);
+ return target.toString();
+}
+function unlockApp(role){
  backendAuthenticated=true;
+ const accessRole=role==='owner'?'owner':'customer';
+ document.documentElement.dataset.accessRole=accessRole;
+ if($('ownerSetupDetails'))$('ownerSetupDetails').hidden=accessRole!=='owner';
  $('appRoot').classList.remove('is-locked');
  $('appRoot').setAttribute('aria-hidden','false');
  $('accessGate').hidden=true;
 }
 function lockApp(message){
  backendAuthenticated=false;
+ document.documentElement.dataset.accessRole='';
+ if($('ownerSetupDetails'))$('ownerSetupDetails').hidden=true;
  $('appRoot').classList.add('is-locked');
  $('appRoot').setAttribute('aria-hidden','true');
  $('accessGate').hidden=false;
- $('accessMessage').textContent=message||'Enter the workspace invite code to continue.';
+ $('accessMessage').textContent=message||'Enter your owner or customer access code to continue.';
 }
 async function restoreSession(){
  try{
+  const hashParams=new URLSearchParams(window.location.hash.replace(/^#/,''));
+  const redirectTicket=hashParams.get('vc_ticket');
+  if(redirectTicket){
+   history.replaceState(null,'',window.location.pathname+window.location.search);
+   const exchange=await fetch('/api/session',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({redirectTicket,remember:true})});
+   const exchanged=await exchange.json().catch(()=>({}));
+   if(!exchange.ok)throw new Error(exchanged.error||'The secure customer handoff expired. Enter your customer code to continue.');
+   unlockApp(exchanged.role);
+   setServer(true,'Customer access active');
+   refreshWorkerStatus();
+   return;
+  }
   const response=await fetch('/api/session',{credentials:'same-origin'});
   const session=await response.json().catch(()=>({}));
   if(response.ok&&session.authenticated){
+   if(session.redirectUrl&&session.redirectTicket){
+    window.location.replace(makePublicRedirectUrl(session.redirectUrl,session.redirectTicket));
+    return;
+   }
    sessionStorage.removeItem('viceclips-token');
-   unlockApp();
+   unlockApp(session.role);
    setServer(true,session.remembered?'Access saved on this device':'Access active for this session');
    refreshWorkerStatus();
    return;
@@ -704,13 +730,13 @@ async function restoreSession(){
    const result=await migrated.json().catch(()=>({}));
    if(!migrated.ok)throw new Error(result.error||'The saved session could not be restored.');
    sessionStorage.removeItem('viceclips-token');
-   unlockApp();
-   setServer(true,'Access saved on this device');
+   unlockApp(result.role);
+   setServer(true,'Owner access saved on this device');
    notify('Your previous connection is now saved securely on this device.');
    return;
   }
-  lockApp('Enter the workspace invite code shared by the owner.');
-  setServer(false,'Waiting for invite code');
+  lockApp('Enter your private owner code or customer access code.');
+  setServer(false,'Waiting for access code');
  }catch(error){
   lockApp(error.message||'Could not reach the ViceClips server. Refresh and try again.');
   setServer(false,'Server unavailable');
@@ -719,21 +745,25 @@ async function restoreSession(){
 $('accessForm').addEventListener('submit',async event=>{
  event.preventDefault();
  const code=$('accessCode').value.trim();
- if(code.length<12){$('accessMessage').textContent='Use the invite code shared by the workspace owner.';return;}
+ if(code.length<12){$('accessMessage').textContent='Enter the complete owner or customer code.';return;}
  const button=$('accessSubmit');button.disabled=true;button.textContent='Checking code…';
  try{
   const response=await fetch('/api/session',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({accessCode:code,remember:$('rememberAccess').checked})});
   const data=await response.json().catch(()=>({}));
-  if(!response.ok)throw new Error(data.error||'Could not open the workspace.');
+  if(!response.ok)throw new Error(data.error||'Could not open ViceClips.');
   sessionStorage.removeItem('viceclips-token');
   $('accessCode').value='';
-  unlockApp();
-  setServer(true,data.remembered?'Access saved on this device':'Access active for this session');
+  if(data.redirectUrl&&data.redirectTicket){
+   window.location.replace(makePublicRedirectUrl(data.redirectUrl,data.redirectTicket));
+   return;
+  }
+  unlockApp(data.role);
+  setServer(true,data.role==='owner'?'Owner dashboard ready':'Customer access active');
   refreshWorkerStatus();
-  notify(data.remembered?'Welcome to ViceClips. This device is remembered for 30 days.':'Welcome to ViceClips.');
+  notify(data.role==='owner'?'Welcome to your owner dashboard.':'Welcome to ViceClips.');
   if($('clipSource').value)loadSourcePreview($('clipSource').value);
  }catch(error){
-  $('accessMessage').textContent=error.message||'That invite code could not be verified.';
+  $('accessMessage').textContent=error.message||'That access code could not be verified.';
   $('accessCode').focus();
  }finally{
   button.disabled=false;button.innerHTML='Open ViceClips <span aria-hidden="true">→</span>';

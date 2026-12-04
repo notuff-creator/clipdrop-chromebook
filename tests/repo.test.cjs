@@ -15,6 +15,7 @@ const WINDOWS_WORKER_SETUP_CODE = 'viceclips-owner-setup-test-code-0123456789abc
 process.env.VICECLIPS_WINDOWS_WORKER_SETUP_CODE = WINDOWS_WORKER_SETUP_CODE;
 const DEMO_GUEST_CODE = 'test-only-guest-code';
 process.env.VICECLIPS_GUEST_ACCESS_CODE = DEMO_GUEST_CODE;
+process.env.VICECLIPS_PUBLIC_APP_URL = 'https://viceclips-app-production.up.railway.app';
 process.env.NODE_ENV = 'test';
 process.env.VICECLIPS_MAX_UPLOAD_BYTES = '1048576';
 const app = require('../server');
@@ -120,7 +121,7 @@ test('Render key creates a secure remembered device session and can be revoked',
 });
 
 
-test('a friend can open the workspace with the separate invite code', async () => {
+test('customer code opens public access and can be handed off from the private site', async () => {
   const rejected = await call('/api/session', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
@@ -137,17 +138,53 @@ test('a friend can open the workspace with the separate invite code', async () =
   assert.equal(login.status, 200);
   const data = await login.json();
   assert.equal(data.authenticated, true);
+  assert.equal(data.role, 'customer');
   assert.equal(data.remembered, true);
+  assert.equal(data.redirectUrl, 'https://viceclips-app-production.up.railway.app');
+  assert.equal(typeof data.redirectTicket, 'string');
   const cookie = (login.headers.get('set-cookie') || '').split(';')[0];
   assert.match(login.headers.get('set-cookie') || '', /HttpOnly/i);
   assert.match(login.headers.get('set-cookie') || '', /Secure/i);
   assert.match(login.headers.get('set-cookie') || '', /SameSite=Strict/i);
+
+  const configuredRedirect = process.env.VICECLIPS_PUBLIC_APP_URL;
+  delete process.env.VICECLIPS_PUBLIC_APP_URL;
+  try {
+    const exchange = await call('/api/session', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({redirectTicket: data.redirectTicket, remember: true})
+    });
+    assert.equal(exchange.status, 200);
+    const exchangeData = await exchange.json();
+    assert.equal(exchangeData.role, 'customer');
+    assert.equal(Object.hasOwn(exchangeData, 'redirectUrl'), false);
+    const customerCookie = (exchange.headers.get('set-cookie') || '').split(';')[0];
+    const restored = await call('/api/session', {headers: {Cookie: customerCookie}});
+    assert.equal((await restored.json()).role, 'customer');
+  } finally {
+    process.env.VICECLIPS_PUBLIC_APP_URL = configuredRedirect;
+  }
+
   const protectedRoute = await call('/api/status/no-such-job', {headers: {Cookie: cookie}});
   assert.equal(protectedRoute.status, 404);
 });
 
-
-test('shared Windows host pairing is restricted by a separate owner setup code', async () => {
+test('private owner setup code opens owner dashboard access', async () => {
+  const login = await call('/api/session', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({accessCode: WINDOWS_WORKER_SETUP_CODE, remember: true})
+  });
+  assert.equal(login.status, 200);
+  const data = await login.json();
+  assert.equal(data.authenticated, true);
+  assert.equal(data.role, 'owner');
+  assert.equal(Object.hasOwn(data, 'redirectUrl'), false);
+  const cookie = (login.headers.get('set-cookie') || '').split(';')[0];
+  const restored = await call('/api/session', {headers: {Cookie: cookie}});
+  assert.equal((await restored.json()).role, 'owner');
+});test('shared Windows host pairing is restricted by a separate owner setup code', async () => {
   const noCode = await call('/api/worker/pair', {method:'POST', headers:auth()});
   assert.equal(noCode.status, 403);
   const wrongCode = await call('/api/worker/pair', {
