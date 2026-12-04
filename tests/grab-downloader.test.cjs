@@ -38,6 +38,7 @@ test('video command uses Grab-style progress reporting and reliable final path o
   assert.deepEqual(args.slice(args.indexOf('--remux-video'), args.indexOf('--remux-video') + 2),
     ['--remux-video', 'mp4']);
   assert.ok(args.includes('--fragment-retries'));
+  assert.deepEqual(args.slice(args.indexOf('-f'), args.indexOf('-f') + 2), ['-f', 'bestvideo[height<=1080]+bestaudio/best[height<=1080]']);
   assert.ok(args.includes('10'));
   assert.ok(args.includes('deno:/opt/viceclips-tools/deno'));
   assert.equal(args[args.length - 1], videoJob().url);
@@ -99,4 +100,15 @@ test('subtitle language input is validated before it reaches yt-dlp', () => {
     pathFile: '/tmp/viceclips-jobs/job-123/path.txt',
     denoPath: '/opt/viceclips-tools/deno'
   }), /Subtitle language selection is invalid/);
+});
+
+
+test('4K and 1440p quality profiles are available for video downloads', () => {
+  for (const [quality, maxHeight] of [['2160', '2160'], ['1440', '1440']]) {
+    const args = buildYtDlpArgs(videoJob({ quality }), {
+      pathFile: '/tmp/viceclips-jobs/job-123/path.txt',
+      denoPath: '/opt/viceclips-tools/deno'
+    });
+    assert.ok(args.includes('bestvideo[height<=' + maxHeight + ']+bestaudio/best[height<=' + maxHeight + ']'));
+  }
 });
