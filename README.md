@@ -72,3 +72,7 @@ Node.js 20+ is required.
 - npm start
 
 The container installs the media binaries itself; do not install them on the Chromebook.
+
+## Optional Invidious local-proxy backup
+
+If Piped public instances are unavailable, the same opt-in backup can try the short list of public Invidious instances published by the Invidious project. ViceClips calls `/api/v1/videos/:id?local=1` so returned stream URLs are relayed by that instance. The downloaded media URL is required to use the same Invidious host; direct Google video hosts are rejected. Instance owners may log requests and IP addresses, and their reliability is not guaranteed. The fallback remains disabled unless the user explicitly enables the third-party backup checkbox.
