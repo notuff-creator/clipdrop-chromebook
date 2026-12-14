@@ -475,6 +475,118 @@ body{
 .access-card .access-foot{margin:16px 0 0;text-align:center;color:#9299a8;font-size:11px}
 @media(prefers-reduced-transparency:reduce){.access-gate{backdrop-filter:none;-webkit-backdrop-filter:none;background:#0d0f14}}
 
+
+/* Liquid Glass-inspired layer, adapted to the existing vanilla HTML app.
+   The upstream kit requires React 19 + Tailwind v4 + UI SDK, so this keeps
+   ViceClips dependency-free while bringing over its glass material language. */
+:root{
+  --glass-edge:rgba(255,255,255,.17);
+  --glass-highlight:rgba(255,255,255,.11);
+  --glass-shadow:0 22px 65px rgba(0,0,0,.34);
+}
+.sidebar,.topbar,.card,.hero-mark,.stat,.server-pill,.item,.status,.toast{
+  -webkit-backdrop-filter:blur(28px) saturate(165%);
+  backdrop-filter:blur(28px) saturate(165%);
+}
+.sidebar{
+  background:linear-gradient(155deg,rgba(36,39,49,.82),rgba(17,19,26,.76));
+  border-right-color:rgba(255,255,255,.095);
+  box-shadow:8px 0 36px rgba(0,0,0,.12);
+}
+.topbar{
+  background:linear-gradient(135deg,rgba(255,255,255,.075),rgba(255,255,255,.025));
+  border-color:var(--glass-edge);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.13),0 12px 34px rgba(0,0,0,.16);
+}
+.card,.hero-mark{
+  background:
+    linear-gradient(145deg,rgba(255,255,255,.105),rgba(255,255,255,.025) 42%,rgba(22,24,32,.68)),
+    rgba(30,33,42,.68);
+  border-color:var(--glass-edge);
+  box-shadow:var(--glass-shadow),inset 0 1px 0 rgba(255,255,255,.16),inset 0 -1px 0 rgba(255,255,255,.035);
+}
+.card:before,.hero-mark:before{
+  content:"";
+  position:absolute;
+  inset:0 0 auto;
+  height:1px;
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.38),transparent);
+  pointer-events:none;
+  border-radius:inherit;
+}
+.card{overflow:hidden}
+.stat,.server-pill,.item,.status{
+  background:linear-gradient(145deg,rgba(255,255,255,.075),rgba(255,255,255,.018));
+  border-color:rgba(255,255,255,.13);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.09),0 9px 28px rgba(0,0,0,.12);
+}
+.nav button.active{
+  background:linear-gradient(125deg,rgba(255,255,255,.17),rgba(255,255,255,.045));
+  border-color:rgba(255,255,255,.2);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 8px 24px rgba(0,0,0,.16);
+}
+.btn,.icon-btn,.mini-actions button,.server-tag,.badge{
+  -webkit-backdrop-filter:blur(16px) saturate(150%);
+  backdrop-filter:blur(16px) saturate(150%);
+}
+.btn{
+  position:relative;
+  overflow:hidden;
+  background:linear-gradient(155deg,rgba(255,255,255,.98),rgba(218,222,232,.88));
+  border-color:rgba(255,255,255,.62);
+  box-shadow:inset 0 1px 0 #fff,0 8px 24px rgba(0,0,0,.22);
+}
+.btn:after{
+  content:"";
+  position:absolute;
+  inset:0;
+  background:linear-gradient(115deg,transparent 25%,rgba(255,255,255,.34) 48%,transparent 68%);
+  transform:translateX(-115%);
+  transition:transform .65s cubic-bezier(.2,.75,.25,1);
+  pointer-events:none;
+}
+.btn:hover:after{transform:translateX(115%)}
+.btn.secondary,.mini-actions button,.icon-btn{
+  background:linear-gradient(145deg,rgba(255,255,255,.13),rgba(255,255,255,.045));
+  border-color:rgba(255,255,255,.17);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 7px 20px rgba(0,0,0,.14);
+}
+.btn.ghost{background:rgba(255,255,255,.025)}
+.input,select{
+  background:linear-gradient(145deg,rgba(8,10,15,.72),rgba(28,31,41,.58));
+  border-color:rgba(255,255,255,.15);
+  box-shadow:inset 0 1px 3px rgba(0,0,0,.25),inset 0 1px 0 rgba(255,255,255,.035);
+}
+.input:focus,select:focus{
+  border-color:rgba(235,239,248,.72);
+  box-shadow:0 0 0 3px rgba(220,226,240,.13),inset 0 1px 0 rgba(255,255,255,.08);
+}
+.item:hover,.nav button:hover,.icon-btn:hover,.mini-actions button:hover{
+  border-color:rgba(255,255,255,.24);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 10px 28px rgba(0,0,0,.18);
+}
+.btn:focus-visible,.icon-btn:focus-visible,.nav button:focus-visible,
+.mini-actions button:focus-visible,.input:focus-visible,select:focus-visible{
+  outline:2px solid rgba(239,242,250,.85);
+  outline-offset:3px;
+}
+.toast{
+  background:linear-gradient(145deg,rgba(54,58,71,.94),rgba(29,32,41,.94));
+  border-color:rgba(255,255,255,.2);
+  box-shadow:0 18px 55px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.14);
+}
+@media(hover:hover) and (prefers-reduced-motion:no-preference){
+  .card,.hero-mark,.stat,.item,.btn,.icon-btn,.nav button{
+    transition:transform .22s cubic-bezier(.2,.75,.25,1),border-color .22s,box-shadow .22s,background .22s;
+  }
+  .card:hover{border-color:rgba(255,255,255,.2);box-shadow:0 25px 72px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.18)}
+  .stat:hover{transform:translateY(-2px)}
+  .btn:active{transform:scale(.975)}
+}
+@media(prefers-reduced-motion:reduce){
+  *,*:before,*:after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+}
+
 </style>
 </head>
 <body>
