@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#101115">
+<script>try{const saved=localStorage.getItem("vc-theme");document.documentElement.dataset.theme=saved==="light"?"light":"dark"}catch(e){document.documentElement.dataset.theme="dark"}</script>
 <meta name="description" content="ViceClips — private creator workspace for importing media and making vertical clips.">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -475,6 +476,138 @@ body{
 .access-card .access-foot{margin:16px 0 0;text-align:center;color:#9299a8;font-size:11px}
 @media(prefers-reduced-transparency:reduce){.access-gate{backdrop-filter:none;-webkit-backdrop-filter:none;background:#0d0f14}}
 
+
+/* From Uiverse.io by rishichawda - https://uiverse.io/rishichawda/fluffy-robin-48
+   MIT License, Copyright (c) I had seen the design concept somewhere and Implemented it on my website (converted the image to svg, added transitions). this was a couple of years ago so i'm not able to find the dribbble or figma link (or wherever i found it). , rishichawda (Rishi Kumar Chawda) */
+/* From Uiverse.io by bbaginuk - https://uiverse.io/bbaginuk/quiet-lionfish-18
+   MIT License, Copyright (c) bbaginuk */
+
+.theme-switch-wrap{display:flex;align-items:center;gap:7px;flex:none}
+.theme-switch-label{font-size:9px;font-weight:800;letter-spacing:1.1px;color:var(--muted)}
+#vc-theme-toggle-button{font-size:17px;position:relative;display:inline-flex;align-items:center;justify-content:center;width:70px;height:44px;cursor:pointer;flex:none;user-select:none}
+#vc-theme-toggle{position:absolute;opacity:0;width:0;height:0}
+#vc-theme-toggle-button svg{display:block;width:70px;height:44px;overflow:visible}
+#vc-theme-container,#vc-theme-patches,#vc-theme-stars,#vc-theme-button,#vc-theme-sun,#vc-theme-moon,#vc-theme-cloud{transition-property:all;transition-timing-function:cubic-bezier(.4,0,.2,1);transition-duration:.25s}
+#vc-theme-toggle:checked + svg #vc-theme-container{fill:#2b4360}
+#vc-theme-toggle:checked + svg #vc-theme-button{transform:translate(28px,2.333px)}
+#vc-theme-sun{opacity:1}
+#vc-theme-toggle:checked + svg #vc-theme-sun{opacity:0}
+#vc-theme-moon{opacity:0}
+#vc-theme-toggle:checked + svg #vc-theme-moon{opacity:1}
+#vc-theme-cloud{opacity:1}
+#vc-theme-toggle:checked + svg #vc-theme-cloud{opacity:0}
+#vc-theme-stars{opacity:0}
+#vc-theme-toggle:checked + svg #vc-theme-stars{opacity:1}
+#vc-theme-toggle:focus-visible + svg{outline:2px solid var(--accent);outline-offset:4px;border-radius:22px}
+
+/* Uiverse play/pause control; it drives the studio player for both source videos and rendered clips. */
+.vc-playpause{--color:#f3f5f8;--size:29px;position:relative;display:flex;justify-content:center;align-items:center;width:38px;height:38px;flex:none;cursor:pointer;font-size:var(--size);user-select:none;fill:var(--color);border:1px solid rgba(255,255,255,.20);border-radius:10px;background:rgba(255,255,255,.07)}
+.vc-playpause .vc-play{position:absolute;display:block;animation:vc-keyframes-fill .3s}
+.vc-playpause .vc-pause{position:absolute;display:none;animation:vc-keyframes-fill .3s}
+.vc-playpause input:checked ~ .vc-play{display:none}
+.vc-playpause input:checked ~ .vc-pause{display:block}
+.vc-playpause input{position:absolute;opacity:0;cursor:pointer;height:0;width:0}
+.vc-playpause:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+@keyframes vc-keyframes-fill{0%{transform:scale(0);opacity:0}50%{transform:scale(1.1)}}
+:root[data-theme="light"]{
+ color-scheme:light;
+ --bg:#f3f5f8;--panel:#ffffff;--panel2:#f7f9fc;--edge:#dbe1e9;
+ --muted:#687486;--text:#202936;--accent:#476b9c;--good:#34794f;--bad:#b44141;
+}
+:root[data-theme="light"] body{background:linear-gradient(145deg,#f4f6f9,#edf1f5);color:var(--text)}
+:root[data-theme="light"] .sidebar{background:#fff;border-right-color:#dfe4eb;backdrop-filter:none;-webkit-backdrop-filter:none}
+:root[data-theme="light"] .brand .word{color:#202936}
+:root[data-theme="light"] .brand .word span{color:#697587}
+:root[data-theme="light"] .nav-label{color:#8792a2}
+:root[data-theme="light"] .nav button{color:#596678}
+:root[data-theme="light"] .nav button:hover{background:#f0f3f7;color:#202936;transform:none}
+:root[data-theme="light"] .nav button.active{background:#e9eef5;border-color:#d7e0eb;color:#24374f;box-shadow:inset 0 1px #fff}
+:root[data-theme="light"] .nav button.active .nav-icon,:root[data-theme="light"] .nav-icon{color:#596b82}
+:root[data-theme="light"] .server-pill{background:#f7f9fb;border-color:#dce2e9;color:#687486}
+:root[data-theme="light"] .server-pill b{color:#2d394a}
+:root[data-theme="light"] .topbar{background:#ffffff;border-color:#dce2e9;box-shadow:0 4px 20px #26364a0a;backdrop-filter:none;-webkit-backdrop-filter:none}
+:root[data-theme="light"] .crumb{color:#687486}
+:root[data-theme="light"] .server-tag{color:#586679;border-color:#d6dde7;background:#f7f9fc}
+:root[data-theme="light"] .icon-btn{color:#45546a;background:#f5f7fa;border-color:#d7dee8}
+:root[data-theme="light"] .icon-btn:hover{background:#e9eef5;color:#202936}
+:root[data-theme="light"] .hero p,:root[data-theme="light"] .studio-heading p{color:#697588}
+:root[data-theme="light"] .eyebrow{color:#738096}
+:root[data-theme="light"] .hero-mark{background:#fff;border-color:#dce2e9;color:#596779;box-shadow:0 8px 30px #25364a0b}
+:root[data-theme="light"] .hero-visual-frame{background:linear-gradient(145deg,#e7ebf1,#f8fafc);border-color:#d4dce6}
+:root[data-theme="light"] .visual-copy{color:#263344}
+:root[data-theme="light"] .visual-kicker,:root[data-theme="light"] .visual-time{color:#647389}
+:root[data-theme="light"] .visual-copy strong{color:#29374a}
+:root[data-theme="light"] .card,:root[data-theme="light"] .glass-panel,:root[data-theme="light"] .mini-editor{background:#fff;border-color:#dce2e9;box-shadow:0 10px 28px #26364a0b;backdrop-filter:none;-webkit-backdrop-filter:none}
+:root[data-theme="light"] .field label{color:#49566a}
+:root[data-theme="light"] .input,:root[data-theme="light"] select{background:#f9fafc;border-color:#cfd7e2;color:#243144}
+:root[data-theme="light"] .input::placeholder{color:#96a0af}
+:root[data-theme="light"] .input:focus,:root[data-theme="light"] select:focus{border-color:#8da5c4;box-shadow:0 0 0 3px #476b9c18}
+:root[data-theme="light"] .check{color:#5d6b7e}
+:root[data-theme="light"] .btn:not(.secondary):not(.ghost){background:linear-gradient(145deg,#405f8d,#29486f);color:#fff;border-color:#29486f;box-shadow:none}
+:root[data-theme="light"] .btn.secondary{background:#edf1f6;color:#33445b;border-color:#d5dde7}
+:root[data-theme="light"] .btn.ghost{background:transparent;color:#53647a;border-color:#d5dde7}
+:root[data-theme="light"] .btn:not(.secondary):not(.ghost):hover{background:#29486f}
+:root[data-theme="light"] .top-create{background:#405f8d!important;color:#fff!important;border-color:#29486f!important;box-shadow:none!important}
+:root[data-theme="light"] .status{background:#f5f7fa;border-color:#dce2e9}
+:root[data-theme="light"] .track{background:#e1e6ed}
+:root[data-theme="light"] .stat{background:#fff;border-color:#dce2e9}
+:root[data-theme="light"] .stat:after{background:linear-gradient(90deg,transparent,#9aadc7,transparent)}
+:root[data-theme="light"] .list .item{background:#f8fafc;border-color:#e0e5ec}
+:root[data-theme="light"] .item:hover{background:#f0f4f8}
+:root[data-theme="light"] .thumb{background:#e8edf3;color:#52647d}
+:root[data-theme="light"] .item-meta,:root[data-theme="light"] .stat span{color:#718095}
+:root[data-theme="light"] .mini-actions button{background:#eef2f6;border-color:#d4dce6;color:#34465e}
+:root[data-theme="light"] .mini-actions button:hover{background:#e2e9f1}
+:root[data-theme="light"] .badge{background:#f0f3f7;border-color:#d5dde7;color:#58677a}
+:root[data-theme="light"] .empty{color:#758196;border-color:#cbd4df}
+:root[data-theme="light"] .source-platforms span{background:#f5f7fa;border-color:#dbe2ea;color:#58677a}
+:root[data-theme="light"] .queue-section{border-top-color:#e0e5ec}
+:root[data-theme="light"] .queue-list .item{background:#f7f9fb;border-color:#e0e5ec}
+:root[data-theme="light"] .queue-list .thumb{background:#e6ebf2;color:#53657c}
+:root[data-theme="light"] .file-import-card{background:#f7f9fb;border-color:#dce2e9}
+:root[data-theme="light"] .file-drop-zone{background:#f4f7fa;border-color:#bdc9d8}
+:root[data-theme="light"] .file-drop-zone b{color:#35445a}
+:root[data-theme="light"] .file-drop-zone small,:root[data-theme="light"] .file-import-head span{color:#758196}
+:root[data-theme="light"] .file-upload-row{color:#53647a}
+:root[data-theme="light"] .preview-source-row{background:#f6f8fb;border-color:#e0e5ec}
+:root[data-theme="light"] .preview-source-symbol{background:#e9eef4;border-color:#d5dde7;color:#53647a}
+:root[data-theme="light"] .preview-source-copy span{color:#78869a}
+:root[data-theme="light"] .duration-pill,:root[data-theme="light"] .studio-chip,:root[data-theme="light"] .aspect-pill{background:#f4f6f9;border-color:#d8e0e9;color:#607087}
+:root[data-theme="light"] .video-stage{background:radial-gradient(ellipse at 50% 5%,#e1e7ef,transparent 48%),#e9edf2;border-color:#d5dde7}
+:root[data-theme="light"] .video-stage-glow{background:rgba(100,120,150,.08)}
+:root[data-theme="light"] .video-stage .video-preview{background:#e8edf2}
+:root[data-theme="light"] .video-empty{color:#68778b}
+:root[data-theme="light"] .video-empty span{background:#fff;border-color:#cbd4df;color:#40536c}
+:root[data-theme="light"] .video-empty b{color:#34445a}
+:root[data-theme="light"] .video-empty small{color:#748297}
+:root[data-theme="light"] .play-time{color:#758196}
+:root[data-theme="light"] .play-time strong{color:#34445a}
+:root[data-theme="light"] .preview-hint{color:#7f8ca0}
+:root[data-theme="light"] .details-source,:root[data-theme="light"] .detail-metrics>div,:root[data-theme="light"] .selection-summary{background:#f7f9fb;border-color:#dce2e9}
+:root[data-theme="light"] .details-source-label,:root[data-theme="light"] .detail-metrics span,:root[data-theme="light"] .details-source>span:last-child{color:#758196}
+:root[data-theme="light"] .detail-metrics strong,:root[data-theme="light"] .selection-summary strong{color:#2c394d}
+:root[data-theme="light"] .selection-summary span{color:#68778b}
+:root[data-theme="light"] .render-status{background:#f6f8fb;border-color:#dce2e9}
+:root[data-theme="light"] .editor-note,:root[data-theme="light"] .muted{color:#758196}
+:root[data-theme="light"] .mini-editor-label{background:#f4f6f9;border-color:#d8e0e9;color:#64748a}
+:root[data-theme="light"] .timeline-ruler,:root[data-theme="light"] .timeline-lane-label{color:#748197}
+:root[data-theme="light"] .timeline-lane-label span{background:#edf1f6;border-color:#d8e0e9;color:#53647a}
+:root[data-theme="light"] .timeline-track{background:repeating-linear-gradient(90deg,#e5eaf0 0,#e5eaf0 1px,transparent 1px,transparent 10%);border-color:#d3dbe5}
+:root[data-theme="light"] .timeline-track-base{background:linear-gradient(90deg,#dbe3ed,#eef1f5)}
+:root[data-theme="light"] .timeline-selection{background:linear-gradient(90deg,#b8c8dc,#dce5ef);border-color:#6f89aa;box-shadow:inset 0 1px #fff}
+:root[data-theme="light"] .timeline-playhead{background:#385e8c;box-shadow:0 0 9px #385e8c55}
+:root[data-theme="light"] .timeline-footer,:root[data-theme="light"] .timeline-footer b{color:#52647b}
+:root[data-theme="light"] .access-card{background:linear-gradient(145deg,#fff,#f4f6f9);border-color:#dce2e9;box-shadow:0 22px 70px #26364a22}
+:root[data-theme="light"] .access-card h1{color:#202936}
+:root[data-theme="light"] .access-card>p,:root[data-theme="light"] .access-card .access-foot{color:#697588}
+:root[data-theme="light"] .access-brand{color:#202936}
+:root[data-theme="light"] .access-brand span{color:#697588}
+:root[data-theme="light"] .toast{background:#fff;color:#202936;border-color:#dce2e9;box-shadow:0 12px 38px #26364a1c}
+:root[data-theme="light"] .vc-playpause{--color:#243247;background:#eef2f6;border-color:#d2dbe6}
+:root[data-theme="light"] .vc-playpause:hover{background:#e1e8f0}
+@media(max-width:620px){.theme-switch-label{display:none}.theme-switch-wrap{gap:0}#vc-theme-toggle-button,#vc-theme-toggle-button svg{width:60px;height:38px}.top-actions{gap:6px}}
+@media(prefers-reduced-motion:reduce){#vc-theme-container,#vc-theme-patches,#vc-theme-stars,#vc-theme-button,#vc-theme-sun,#vc-theme-moon,#vc-theme-cloud,.vc-playpause .vc-play,.vc-playpause .vc-pause{transition:none;animation:none}}
+
 </style>
 </head>
 <body>
@@ -490,7 +623,58 @@ body{
   <div class="side-bottom"><div class="server-pill"><b><span class="dot" id="serverDot"></span>Private workspace</b><span id="serverState">Workspace locked</span></div></div>
 </aside>
 <main class="main">
-  <header class="topbar"><div class="crumb">CREATOR WORKSPACE <span class="muted">/</span> <span id="crumb">Clip Studio</span></div><div class="top-actions"><span class="server-tag" id="topServer">Workspace locked</span><button class="btn secondary top-create" data-go="import">＋ New import</button></div></header>
+  <header class="topbar"><div class="crumb">CREATOR WORKSPACE <span class="muted">/</span> <span id="crumb">Clip Studio</span></div><div class="top-actions"><div class="theme-switch-wrap">
+  <span class="theme-switch-label">APPEARANCE</span>
+  <!-- From Uiverse.io by rishichawda - https://uiverse.io/rishichawda/fluffy-robin-48
+       MIT License, Copyright (c) I had seen the design concept somewhere and Implemented it on my website (converted the image to svg, added transitions). this was a couple of years ago so i'm not able to find the dribbble or figma link (or wherever i found it). , rishichawda (Rishi Kumar Chawda) -->
+  <label id="vc-theme-toggle-button" title="Switch between light and dark mode">
+    <input type="checkbox" id="vc-theme-toggle" aria-label="Dark mode enabled">
+    <svg viewBox="0 0 69.667 44" width="70" height="44" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <g transform="translate(3.5 3.5)" data-name="Component 15 – 1" id="vc-theme-component">
+        <g filter="url(#vc-theme-container-filter)" transform="matrix(1, 0, 0, 1, -3.5, -3.5)">
+          <rect fill="#83cbd8" transform="translate(3.5 3.5)" rx="17.5" height="35" width="60.667" data-name="container" id="vc-theme-container"/>
+        </g>
+        <g transform="translate(2.333 2.333)" id="vc-theme-button">
+          <g data-name="sun" id="vc-theme-sun">
+            <g filter="url(#vc-theme-sun-outer-filter)" transform="matrix(1, 0, 0, 1, -5.83, -5.83)">
+              <circle fill="#f8e664" transform="translate(5.83 5.83)" r="15.167" cy="15.167" cx="15.167" data-name="sun-outer" id="vc-theme-sun-outer"/>
+            </g>
+            <g filter="url(#vc-theme-sun-filter)" transform="matrix(1, 0, 0, 1, -5.83, -5.83)">
+              <path fill="rgba(246,254,247,0.29)" transform="translate(9.33 9.33)" d="M11.667,0A11.667,11.667,0,1,1,0,11.667,11.667,11.667,0,0,1,11.667,0Z" data-name="sun" id="vc-theme-sun-highlight"/>
+            </g>
+            <circle fill="#fcf4b9" transform="translate(8.167 8.167)" r="7" cy="7" cx="7" id="vc-theme-sun-inner"/>
+          </g>
+          <g data-name="moon" id="vc-theme-moon">
+            <g filter="url(#vc-theme-moon-filter)" transform="matrix(1, 0, 0, 1, -31.5, -5.83)">
+              <circle fill="#cce6ee" transform="translate(31.5 5.83)" r="15.167" cy="15.167" cx="15.167" data-name="moon" id="vc-theme-moon-disc"/>
+            </g>
+            <g fill="#a6cad0" transform="translate(-24.415 -1.009)" id="vc-theme-patches">
+              <circle transform="translate(43.009 4.496)" r="2" cy="2" cx="2"/>
+              <circle transform="translate(39.366 17.952)" r="2" cy="2" cx="2" data-name="patch"/>
+              <circle transform="translate(33.016 8.044)" r="1" cy="1" cx="1" data-name="patch"/>
+              <circle transform="translate(51.081 18.888)" r="1" cy="1" cx="1" data-name="patch"/>
+              <circle transform="translate(33.016 22.503)" r="1" cy="1" cx="1" data-name="patch"/>
+              <circle transform="translate(50.081 10.53)" r="1.5" cy="1.5" cx="1.5" data-name="patch"/>
+            </g>
+          </g>
+        </g>
+        <g filter="url(#vc-theme-cloud-filter)" transform="matrix(1, 0, 0, 1, -3.5, -3.5)">
+          <path fill="#fff" transform="translate(-3466.47 -160.94)" d="M3512.81,173.815a4.463,4.463,0,0,1,2.243.62.95.95,0,0,1,.72-1.281,4.852,4.852,0,0,1,2.623.519c.034.02-.5-1.968.281-2.716a2.117,2.117,0,0,1,2.829-.274,1.821,1.821,0,0,1,.854,1.858c.063.037,2.594-.049,3.285,1.273s-.865,2.544-.807,2.626a12.192,12.192,0,0,1,2.278.892c.553.448,1.106,1.992-1.62,2.927a7.742,7.742,0,0,1-3.762-.3c-1.28-.49-1.181-2.65-1.137-2.624s-1.417,2.2-2.623,2.2a4.172,4.172,0,0,1-2.394-1.206,3.825,3.825,0,0,1-2.771.774c-3.429-.46-2.333-3.267-2.2-3.55A3.721,3.721,0,0,1,3512.81,173.815Z" data-name="cloud" id="vc-theme-cloud"/>
+        </g>
+        <g fill="#def8ff" transform="translate(3.585 1.325)" id="vc-theme-stars">
+          <path transform="matrix(-1, 0.017, -0.017, -1, 24.231, 3.055)" d="M.774,0,.566.559,0,.539.458.933.25,1.492l.485-.361.458.394L1.024.953,1.509.592.943.572Z"/>
+          <path transform="matrix(-0.777, 0.629, -0.629, -0.777, 23.185, 12.358)" d="M1.341.529.836.472.736,0 .505.46.505.46.4.729l-.231.46L.605.932l.4.326L.9.786Z"/>
+          <path transform="matrix(0.438, 0.899, -0.899, 0.438, 23.177, 29.735)" d="M.015,1.065.475.9l.285.365L.766.772l.46-.164L.745.494.751,0 .481.407 0 .293.285.658Z"/>
+          <path transform="translate(12.677 0.388) rotate(104)" d="M1.161,1.6,1.059,1,1.574.722.962.607.86,0 .613.572,0 .457.446.881.2,1.454l.516-.274Z"/>
+          <path transform="matrix(-0.07, 0.998, -0.998, -0.07, 11.066, 15.457)" d="M.873,1.648l.114-.62L1.579.945,1.03.62,1.144,0 .706.464.157.139.438.7,0 1.167l.592-.083Z"/>
+          <path transform="translate(8.326 28.061) rotate(11)" d="M.593,0,.638.724,0 .982l.7.211.045.724.36-.64.7.211L1.342.935,1.7.294,1.063.552Z"/>
+          <path transform="translate(5.012 5.962) rotate(172)" d="M.816,0,.5.455,0 .311.323.767-.312.455.516-.215.323.456.827.911 1.343.7.839.552Z"/>
+          <path transform="matrix(-1, 0.017, -0.017, -1, 2.218, 14.616)" d="M1.261,0,.774.571.114.3.487.967,0,1.538.728,1.32l.372.662.047-.749.728-.218L1.215.749Z"/>
+        </g>
+      </g>
+    </svg>
+  </label>
+</div><span class="server-tag" id="topServer">Workspace locked</span><button class="btn secondary top-create" data-go="import">＋ New import</button></div></header>
 
   <section class="view" id="view-home">
     <div class="hero"><div><div class="eyebrow">CREATOR WORKSPACE</div><h1>Make every moment<br>worth sharing.</h1><p>Import your footage, shape the standout moments, and export vertical clips from one clean workspace.</p></div><div class="hero-mark">
@@ -577,8 +761,18 @@ body{
       <section class="glass-panel preview-panel">
         <div class="panel-heading"><div><span class="panel-index">02 · PREVIEW</span><h2>Video preview</h2></div><span class="aspect-pill">9:16</span></div>
         <div class="preview-source-row"><div class="preview-source-symbol">▶</div><div class="preview-source-copy"><strong id="studioSourceTitle">No source selected</strong><span id="studioSourceMeta">Choose a completed video from Clip source.</span></div><span class="duration-pill" id="sourceDuration">--:--</span></div>
-        <div class="video-stage" id="videoStage"><div class="video-stage-glow"></div><video class="video-preview" id="clipPreview" controls playsinline preload="metadata"></video><div class="video-empty" id="videoEmpty"><span>▶</span><b>Your preview appears here</b><small>Complete a video download, then select it in Clip details.</small></div></div>
-        <div class="preview-controls"><button class="play-toggle" id="togglePlayback" type="button" aria-label="Play preview">▶</button><span class="play-time"><strong id="timelineCurrent">00:00</strong><i>/</i><span id="timelineTotal">--:--</span></span><span class="preview-hint">SOURCE PREVIEW</span></div>
+        <div class="video-stage" id="videoStage"><div class="video-stage-glow"></div><video class="video-preview" id="clipPreview" playsinline preload="metadata" aria-label="Video and rendered clip preview"></video><div class="video-empty" id="videoEmpty"><span>▶</span><b>Your preview appears here</b><small>Complete a video download, then select it in Clip details.</small></div></div>
+        <div class="preview-controls"><!-- From Uiverse.io by bbaginuk - https://uiverse.io/bbaginuk/quiet-lionfish-18
+     MIT License, Copyright (c) bbaginuk -->
+<label class="vc-playpause" title="Play or pause video / rendered clip">
+  <input type="checkbox" id="togglePlayback" aria-label="Play preview">
+  <svg class="vc-play" xmlns="http://www.w3.org/2000/svg" height="1em" viewBox="0 0 384 512" aria-hidden="true">
+    <path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"></path>
+  </svg>
+  <svg class="vc-pause" xmlns="http://www.w3.org/2000/svg" height="1em" viewBox="0 0 320 512" aria-hidden="true">
+    <path d="M48 64C21.5 64 0 85.5 0 112V400c0 26.5 21.5 48 48 48H80c26.5 0 48-21.5 48-48V112c0-26.5-21.5-48-48-48H48zm192 0c-26.5 0-48 21.5-48 48V400c0 26.5 21.5 48 48 48h32c26.5 0 48-21.5 48-48V112c0-26.5-21.5-48-48-48H240z"></path>
+  </svg>
+</label><span class="play-time"><strong id="timelineCurrent">00:00</strong><i>/</i><span id="timelineTotal">--:--</span></span><span class="preview-hint">SOURCE PREVIEW</span></div>
       </section>
 
       <aside class="glass-panel details-panel">
@@ -647,6 +841,18 @@ body{
 (function(){
 'use strict';
 const $=id=>document.getElementById(id);
+const themeToggle=$('vc-theme-toggle');
+function applyTheme(theme,persist=true){
+ const next=theme==='light'?'light':'dark';
+ document.documentElement.dataset.theme=next;
+ themeToggle.checked=next==='dark';
+ themeToggle.setAttribute('aria-label',next==='dark'?'Dark mode enabled':'Light mode enabled');
+ const meta=document.querySelector('meta[name="theme-color"]');
+ if(meta)meta.content=next==='dark'?'#101115':'#f3f5f8';
+ if(persist){try{localStorage.setItem('vc-theme',next)}catch(e){}}
+}
+applyTheme(document.documentElement.dataset.theme||'dark',false);
+themeToggle.addEventListener('change',()=>applyTheme(themeToggle.checked?'dark':'light'));
 const views=['home','studio','projects'];
 const queue=JSON.parse(localStorage.getItem('vc-queue')||'[]');
 const history=JSON.parse(localStorage.getItem('vc-history')||'[]');
@@ -1128,8 +1334,8 @@ $('clipPreview').addEventListener('loadedmetadata',()=>{
  }
  updateTimeline();
 });
-$('clipPreview').addEventListener('play',()=>{$('togglePlayback').textContent='Ⅱ';$('togglePlayback').setAttribute('aria-label','Pause preview');});
-$('clipPreview').addEventListener('pause',()=>{$('togglePlayback').textContent='▶';$('togglePlayback').setAttribute('aria-label','Play preview');});
+$('clipPreview').addEventListener('play',()=>{$('togglePlayback').checked=true;$('togglePlayback').setAttribute('aria-label','Pause preview');});
+$('clipPreview').addEventListener('pause',()=>{$('togglePlayback').checked=false;$('togglePlayback').setAttribute('aria-label','Play preview');});
 $('clipPreview').addEventListener('timeupdate',updateTimeline);
 $('clipPreview').addEventListener('durationchange',updateTimeline);
 $('clipPreview').addEventListener('error',()=>{
@@ -1144,10 +1350,10 @@ $('videoScrubber').addEventListener('input',()=>{
  const duration=$('clipPreview').duration;
  if(Number.isFinite(duration)&&duration>0)$('clipPreview').currentTime=Number($('videoScrubber').value)/1000*duration;
 });
-$('togglePlayback').addEventListener('click',()=>{
+$('togglePlayback').addEventListener('change',()=>{
  const video=$('clipPreview');
- if(!video.currentSrc)return notify('Select a completed video first.');
- if(video.paused)video.play().catch(()=>notify('This browser could not start playback.'));
+ if(!video.currentSrc){$('togglePlayback').checked=false;return notify('Select a completed video first.');}
+ if($('togglePlayback').checked)video.play().catch(()=>{$('togglePlayback').checked=false;notify('This browser could not start playback.')});
  else video.pause();
 });
 
