@@ -501,7 +501,7 @@ body{
 #vc-theme-toggle:focus-visible + svg{outline:2px solid var(--accent);outline-offset:4px;border-radius:22px}
 
 /* Uiverse play/pause control; it drives the studio player for both source videos and rendered clips. */
-.vc-playpause{--color:#f3f5f8;--size:29px;position:relative;display:flex;justify-content:center;align-items:center;width:38px;height:38px;flex:none;cursor:pointer;font-size:var(--size);user-select:none;fill:var(--color);border:1px solid rgba(255,255,255,.20);border-radius:10px;background:rgba(255,255,255,.07)}
+.vc-playpause{--color:#fff;--size:45px;position:relative;display:flex;justify-content:center;align-items:center;width:48px;height:48px;flex:none;cursor:pointer;font-size:var(--size);user-select:none;fill:var(--color)}
 .vc-playpause .vc-play{position:absolute;display:block;animation:vc-keyframes-fill .3s}
 .vc-playpause .vc-pause{position:absolute;display:none;animation:vc-keyframes-fill .3s}
 .vc-playpause input:checked ~ .vc-play{display:none}
@@ -603,8 +603,8 @@ body{
 :root[data-theme="light"] .access-brand{color:#202936}
 :root[data-theme="light"] .access-brand span{color:#697588}
 :root[data-theme="light"] .toast{background:#fff;color:#202936;border-color:#dce2e9;box-shadow:0 12px 38px #26364a1c}
-:root[data-theme="light"] .vc-playpause{--color:#243247;background:#eef2f6;border-color:#d2dbe6}
-:root[data-theme="light"] .vc-playpause:hover{background:#e1e8f0}
+:root[data-theme="light"] .vc-playpause{--color:#243247}
+
 @media(max-width:620px){.theme-switch-label{display:none}.theme-switch-wrap{gap:0}#vc-theme-toggle-button,#vc-theme-toggle-button svg{width:60px;height:38px}.top-actions{gap:6px}}
 @media(prefers-reduced-motion:reduce){#vc-theme-container,#vc-theme-patches,#vc-theme-stars,#vc-theme-button,#vc-theme-sun,#vc-theme-moon,#vc-theme-cloud,.vc-playpause .vc-play,.vc-playpause .vc-pause{transition:none;animation:none}}
 
