@@ -888,6 +888,7 @@
   if ($('vcCalendarSave')) $('vcCalendarSave').addEventListener('click', saveCalendarPost);
   if ($('vcCalendarUsePack')) $('vcCalendarUsePack').addEventListener('click', useGeneratedPostPack);
   if ($('vcTeamInviteButton')) $('vcTeamInviteButton').addEventListener('click', createTeamInvite);
+  if ($('vcInspirationUseCustom')) $('vcInspirationUseCustom').addEventListener('click',()=>useInspirationPrompt($('vcInspirationType').value,$('vcInspirationPrompt').value.trim()));
   if ($('vcTeamAcceptButton')) $('vcTeamAcceptButton').addEventListener('click', acceptTeamInvite);
   if ($('vcCreateApiKey')) $('vcCreateApiKey').addEventListener('click', createDeveloperApiKey);
   if ($('vcCopyMcpEndpoint')) $('vcCopyMcpEndpoint').addEventListener('click',()=>copyText($('vcMcpEndpoint').textContent));
