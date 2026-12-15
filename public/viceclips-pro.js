@@ -45,6 +45,103 @@
     main.appendChild(section);
     $('vcBuildPack').addEventListener('click', buildPack);
     $('vcSaveRecipe').addEventListener('click', saveRecipe);
+
+    const billingButton = document.createElement('button');
+    billingButton.type = 'button';
+    billingButton.dataset.extraView = 'billing';
+    billingButton.innerHTML = '<span class="nav-icon">◈</span><span class="nav-text">Billing & Credits</span>';
+    billingButton.addEventListener('click', openBilling);
+    nav.appendChild(billingButton);
+
+    const billingSection = document.createElement('section');
+    billingSection.id = 'view-billing';
+    billingSection.className = 'view vc-extra-view vc-pro-view';
+    billingSection.innerHTML =
+      '<header class="vc-pro-heading"><div><div class="eyebrow">CREATOR MEMBERSHIP</div><h1>Billing & Credits</h1><p>Manage your ViceClips plan, available processing credits and subscription settings.</p></div><span class="vc-extra-tag">SECURE CHECKOUT</span></header>' +
+      '<div class="vc-billing-summary"><div><small>CURRENT PLAN</small><strong id="vcBillingPlan">Checking…</strong><span id="vcBillingState">Loading billing details</span></div><div><small>AVAILABLE CREDITS</small><strong id="vcBillingCredits">—</strong><span>Used for AI and video processing</span></div><div><small>RENEWAL</small><strong id="vcBillingRenewal">—</strong><span id="vcBillingCancel">Subscription status</span></div></div>' +
+      '<section class="vc-panel vc-billing-plans"><div class="vc-pro-title"><div><h2>Choose your plan</h2><p>Plan prices are managed securely in Stripe. The owner configures the available CAD prices.</p></div><span class="vc-extra-tag">MONTHLY PLANS</span></div><div class="vc-billing-grid">' +
+      '<article class="vc-billing-card"><span class="vc-extra-tag">CREATOR</span><h3>Creator</h3><strong>1,200</strong><small>credits / month</small><p>For individual creators making regular short-form clips.</p><button class="vc-action" data-billing-plan="creator">Choose Creator</button></article>' +
+      '<article class="vc-billing-card featured"><span class="vc-extra-tag">MOST FLEXIBLE</span><h3>Pro</h3><strong>3,600</strong><small>credits / month</small><p>For creators processing more videos and building weekly content.</p><button class="vc-action" data-billing-plan="pro">Choose Pro</button></article>' +
+      '<article class="vc-billing-card"><span class="vc-extra-tag">STUDIO</span><h3>Studio</h3><strong>10,000</strong><small>credits / month</small><p>For high-volume creators and small production teams.</p><button class="vc-action" data-billing-plan="studio">Choose Studio</button></article>' +
+      '</div><div class="vc-billing-status" id="vcBillingStatus" role="status" aria-live="polite">Billing is checking account and Stripe configuration…</div><button class="vc-action secondary" id="vcBillingPortal">Manage subscription in Stripe</button></section>' +
+      '<section class="vc-panel vc-billing-explainer"><h2>How credits work</h2><p>Credits will be used when you submit processing jobs. The monthly allowances above are initial plan settings; final credit costs will be calibrated against actual processing time and infrastructure usage before public launch.</p><p>Checkout and subscription management are handled by Stripe. ViceClips does not store card numbers.</p></section>';
+    main.appendChild(billingSection);
+    billingSection.querySelectorAll('[data-billing-plan]').forEach(button => button.addEventListener('click', () => startCheckout(button.dataset.billingPlan, button)));
+    $('vcBillingPortal').addEventListener('click', openBillingPortal);
+  }
+
+  async function loadBilling() {
+    const status = $('vcBillingStatus');
+    try {
+      const data = await api('/api/billing/status', 'GET');
+      $('vcBillingPlan').textContent = String(data.plan || 'Free').toUpperCase();
+      $('vcBillingState').textContent = data.status || 'No active subscription';
+      $('vcBillingCredits').textContent = Number(data.credits || 0).toLocaleString();
+      $('vcBillingRenewal').textContent = data.currentPeriodEnd ? new Date(data.currentPeriodEnd).toLocaleDateString() : '—';
+      $('vcBillingCancel').textContent = data.cancelAtPeriodEnd ? 'Cancels at period end' : 'Current billing period';
+      const configured = Boolean(data.stripeConfigured);
+      status.textContent = configured
+        ? 'Stripe is connected. Choose a plan to continue to secure checkout.'
+        : 'Billing is not live yet. The owner must configure Stripe keys and all three plan price IDs.';
+      status.classList.toggle('ready', configured);
+      billingSectionVisibility(data);
+    } catch (error) {
+      $('vcBillingPlan').textContent = 'Unavailable';
+      $('vcBillingCredits').textContent = '—';
+      status.textContent = error.message || 'Could not load billing details.';
+      status.classList.remove('ready');
+    }
+  }
+
+  function billingSectionVisibility(data) {
+    document.querySelectorAll('[data-billing-plan]').forEach(button => {
+      const plan = (data.plans || []).find(item => item.key === button.dataset.billingPlan);
+      button.disabled = !data.stripeConfigured || !plan || !plan.available;
+      if (button.disabled) button.title = 'This Stripe plan is not configured yet.';
+    });
+    $('vcBillingPortal').disabled = !data.stripeConfigured || !['active','trialing','past_due'].includes(String(data.status || '').toLowerCase());
+  }
+
+  async function startCheckout(plan, button) {
+    const old = button.textContent;
+    button.disabled = true;
+    button.textContent = 'Opening checkout…';
+    $('vcBillingStatus').textContent = 'Creating a secure Stripe checkout session…';
+    try {
+      const data = await api('/api/billing/checkout', 'POST', { plan });
+      if (!data.url || !/^https:\/\/checkout\.stripe\.com\//i.test(data.url)) throw new Error('Stripe returned an unexpected checkout URL.');
+      window.location.assign(data.url);
+    } catch (error) {
+      $('vcBillingStatus').textContent = error.message || 'Checkout could not be started.';
+      button.disabled = false;
+      button.textContent = old;
+    }
+  }
+
+  async function openBillingPortal() {
+    const button = $('vcBillingPortal');
+    button.disabled = true;
+    button.textContent = 'Opening Stripe…';
+    try {
+      const data = await api('/api/billing/portal', 'POST', {});
+      if (!data.url || !/^https:\/\/billing\.stripe\.com\//i.test(data.url)) throw new Error('Stripe returned an unexpected portal URL.');
+      window.location.assign(data.url);
+    } catch (error) {
+      $('vcBillingStatus').textContent = error.message || 'The billing portal could not be opened.';
+      button.disabled = false;
+      button.textContent = 'Manage subscription in Stripe';
+    }
+  }
+
+  function openBilling() {
+    document.querySelectorAll('.view').forEach(x => x.classList.remove('active'));
+    document.querySelectorAll('.vc-extra-view').forEach(x => x.classList.remove('active'));
+    document.querySelectorAll('.nav [data-view],.nav [data-extra-view]').forEach(x => x.classList.remove('active'));
+    $('view-billing').classList.add('active');
+    const nav = document.querySelector('.nav [data-extra-view="billing"]');
+    if (nav) nav.classList.add('active');
+    if ($('crumb')) $('crumb').textContent = 'Billing & Credits';
+    loadBilling();
   }
 
   function openVault() {
