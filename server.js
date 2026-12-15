@@ -2154,6 +2154,8 @@ app.get('/api/ai-highlights/:id', privateApi, (req, res) => {
 app.post('/api/social/copy', privateApi, async (req, res) => {
   const apiKey = groqApiKey();
   if (!apiKey) return res.status(503).json({ error: 'AI social copy is not configured. The owner must add VICECLIPS_GROQ_API_KEY to the hosting environment.' });
+  let creditReservationKey = '';
+  let creditsReserved = 0;
   try {
     const moment = String(req.body.moment || '').trim().slice(0, 800);
     if (!moment) throw new Error('Describe the clip or moment first.');
@@ -2163,6 +2165,9 @@ app.post('/api/social/copy', privateApi, async (req, res) => {
     const contentType = String(req.body.contentType || 'general').slice(0, 32);
     const sourceTitle = String(req.body.sourceTitle || '').slice(0, 100);
     const tone = String(req.body.tone || 'engaging, natural and not clickbait').slice(0, 120);
+    creditReservationKey = 'social-copy:' + crypto.randomUUID();
+    const reservation = await reserveWorkspaceCredits(req.workspaceId,1,'AI social copy',creditReservationKey,{platform});
+    creditsReserved = reservation.charged ? reservation.amount : 0;
     const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
@@ -2206,7 +2211,8 @@ app.post('/api/social/copy', privateApi, async (req, res) => {
     if (!title || !caption) throw new Error('The AI social copy response was missing a title or caption.');
     res.json({ title, caption, hashtags: hashtags.map(tag => '#' + tag), hooks, platform });
   } catch (error) {
-    apiError(res, error, 400);
+    if (creditsReserved) await refundWorkspaceCredits(req.workspaceId,creditsReserved,'Refund failed AI social copy',creditReservationKey);
+    apiError(res, error, error && error.code === 'INSUFFICIENT_CREDITS' ? 402 : 400);
   }
 });
 
@@ -2229,6 +2235,8 @@ function splitSpeechText(value, limit = 180) {
 app.post('/api/voiceovers', privateApi, async (req, res) => {
   const apiKey = groqApiKey();
   if (!apiKey) return res.status(503).json({ error: 'Voiceover AI is not configured. The owner must add VICECLIPS_GROQ_API_KEY to the hosting environment.' });
+  let creditReservationKey = '';
+  let creditsReserved = 0;
   try {
     const originalText = String(req.body.text || '').trim().slice(0, 800);
     if (!originalText) throw new Error('Enter narration text first.');
@@ -2273,6 +2281,10 @@ app.post('/api/voiceovers', privateApi, async (req, res) => {
     }
     const chunks = splitSpeechText(outputText, 180);
     if (chunks.length > 5) throw new Error('Voiceover text is too long. Use 800 characters or fewer.');
+    creditReservationKey = 'voiceover:' + crypto.randomUUID();
+    const voiceCost = (chunks.length * 4) + (shouldTranslate ? 2 : 0);
+    const reservation = await reserveWorkspaceCredits(req.workspaceId,voiceCost,'AI voiceover generation',creditReservationKey,{language,voice,segments:chunks.length,translated:shouldTranslate});
+    creditsReserved = reservation.charged ? reservation.amount : 0;
     const model = language === 'ar' ? 'canopylabs/orpheus-arabic-saudi' : 'canopylabs/orpheus-v1-english';
     const audioChunks = [];
     for (let index = 0; index < chunks.length; index++) {
@@ -2292,7 +2304,8 @@ app.post('/api/voiceovers', privateApi, async (req, res) => {
     }
     res.json({ originalText, outputText, language, voice, model, format: 'wav', chunks: audioChunks });
   } catch (error) {
-    apiError(res, error, 400);
+    if (creditsReserved) await refundWorkspaceCredits(req.workspaceId,creditsReserved,'Refund failed AI voiceover',creditReservationKey);
+    apiError(res, error, error && error.code === 'INSUFFICIENT_CREDITS' ? 402 : 400);
   }
 });
 
