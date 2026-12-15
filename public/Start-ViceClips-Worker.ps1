@@ -476,7 +476,16 @@ function Invoke-ClipJob($Job) {
         if ([string]$Job.layout -eq 'fit') {
             $videoFilter = "scale=\${width}:\${height}:force_original_aspect_ratio=decrease,pad=\${width}:\${height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1"
         } else {
-            $videoFilter = "scale=\${width}:\${height}:force_original_aspect_ratio=increase,crop=\${width}:\${height},setsar=1"
+            $focusPercent = 50.0
+            if ($null -ne $Job.focalX) {
+                $parsedFocus = 0.0
+                if ([double]::TryParse([string]$Job.focalX, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$parsedFocus)) {
+                    $focusPercent = [Math]::Max(0.0, [Math]::Min(100.0, $parsedFocus))
+                }
+            }
+            $focusFactor = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.###}', ($focusPercent / 100.0))
+            $cropX = '(iw-ow)*' + $focusFactor
+            $videoFilter = "scale=\${width}:\${height}:force_original_aspect_ratio=increase,crop=\${width}:\${height}:\${cropX}:(ih-oh)/2,setsar=1"
         }
 
         if (-not [string]::IsNullOrWhiteSpace([string]$Job.transcriptionId)) {
