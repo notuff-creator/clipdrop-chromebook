@@ -71,6 +71,8 @@ function validateAiSuggestions(payload, duration, clipCount = 5, clipSeconds = 3
     let start = Number(item && (item.start_seconds ?? item.start));
     let end = Number(item && (item.end_seconds ?? item.end));
     if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
+    // Reject clearly hallucinated ranges; allow only tiny floating-point overflow.
+    if (start < 0 || end > total + 2 || start > total) continue;
     start = clampNumber(start, 0, total, 0);
     end = clampNumber(end, 0, total, 0);
     if (end <= start) continue;
