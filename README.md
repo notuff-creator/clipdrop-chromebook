@@ -133,9 +133,11 @@ Groq receives the extracted audio for speech recognition and the transcript text
 - Review AI-selected clip times, scores and reasons; save strong moments to Clip Vault.
 - Render with karaoke word progression, bold captions or clean subtitle styling.
 - Use sampled-frame AI Reframe to ask the vision model for two or three subject positions, then interpolate the crop between those samples. A manual left-to-right focus slider remains as fallback. This is sampled reframing, not continuous face/object tracking.
+- **AI Producer:** choose a source and rights confirmation, then run transcription, transcript-based highlight selection and sequential clip rendering from one button. It saves clip results, thumbnails, MP4 downloads and FCPXML links to the results panel and Clip Vault. Because the Windows worker processes one job at a time, the batch is sequential and may take a while for multiple clips.
+- **AI B-roll planning:** ask the model to suggest short cutaway shots, keywords and precise insertion timings from the transcript. Select a cue, then choose matching footage you imported yourself in the B-roll overlay control. These are shot ideas, not generated video or a licensed stock search.
 - Choose a second video already imported into ViceClips as a B-roll source, set its source time and the overlay's position/length in the clip, and render it as a picture-in-picture insert. This uses customer-provided footage; it does not search for licensed stock or generate footage.
 - Generate voiceovers in English or Saudi Arabic, optionally translate a short script, preview the WAV segment(s), and download them. Text is split into short requests to respect the speech model's input limit.
-- Use Social Studio's Content Calendar to store planned captions, target platforms and scheduled dates in this browser; copy captions and manually mark entries published.
+- Use Social Studio's Content Calendar to store planned captions, target platforms and scheduled dates. Personal workspaces with PostgreSQL save entries to `vc_scheduled_posts` and sync them across devices; legacy invite-code access falls back to browser-local storage. Copy captions and manually mark entries published.
 
 The AI highlight model currently analyzes transcript context. It does not yet inspect every video frame, verify game events visually, identify speakers, or predict actual platform virality. The existing Smart Highlights scanner remains a separate visual-scene-change beta. AI Reframe samples a small number of frames rather than tracking every frame. B-roll is an imported user video, not AI-generated/stock footage. Generated voiceover WAV segments can now be saved temporarily as audio assets, selected as an additional timeline track, positioned at a chosen clip timestamp and mixed with the source audio by FFmpeg. The source audio is lowered during the mix; the voiceover is not automatically translated from the video's original speech unless the customer selects the text-translation option. The Content Calendar is a local planner, not an automatic publisher.
 
@@ -188,13 +190,13 @@ The configured monthly plan allowances are Creator 1,200 credits, Pro 3,600 cred
 
 ## Publishing limitations
 
-The Content Calendar is a browser-local planner, not an automatic publisher. Social Studio can use AI to write platform-specific titles, captions, hashtags and hook variations, but social OAuth, direct publishing and platform analytics still require separate approved developer apps, platform permissions/review and encrypted OAuth token storage.
+The Content Calendar is workspace-persistent when a customer account and PostgreSQL are configured, with browser-local fallback for legacy invite-code sessions. It stores planned dates, platforms and captions, and supports manual status updates; it is not an automatic publisher. Social Studio can use AI to write platform-specific titles, captions, hashtags and hook variations, but social OAuth, direct publishing and platform analytics still require separate approved developer apps, platform permissions/review and encrypted OAuth token storage.
 
 ## Remaining product gaps
 
 - Semantic highlight selection is transcript-based. Full video/audio multimodal understanding, automatic gameplay-event verification and speaker identity tracking are not yet implemented.
 - AI Reframe uses a few sampled frames; it is not continuous face/object tracking.
-- Customer-provided B-roll picture-in-picture is supported; stock-footage search and AI-generated B-roll are not implemented.
+- Customer-provided B-roll picture-in-picture and transcript-aware AI B-roll shot planning are supported; stock-footage search and AI-generated B-roll video are not implemented.
 - Generated English/Saudi Arabic voiceovers can be mixed into final clip audio. Full multilingual dubbing aligned to each original speaker and an advanced multitrack editor remain future work.
 - The Content Calendar is local-only. Social account connections, automatic publishing and performance analytics remain future work.
 - FCPXML project export includes source trims and any connected B-roll/voiceover edit tracks. The XML uses relink placeholders; the source files must still be available and relinked in Final Cut Pro or another compatible editor.
