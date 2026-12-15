@@ -122,6 +122,8 @@ function buildAssCaptions(words, options = {}) {
     neon: { font: 'Arial Black', size: 56, bold: -1, primary: '&H00FFFF00', outline: 5, margin: 96 }
   };
   const selected = styles[style] || styles.karaoke;
+  const allowedFonts = new Set(['Arial','Arial Black','Verdana','Trebuchet MS','Georgia','Impact']);
+  const fontName = allowedFonts.has(String(options.fontFamily || '')) ? String(options.fontFamily) : selected.font;
   const filtered = (Array.isArray(words) ? words : []).filter(word =>
     word && Number.isFinite(Number(word.start)) && Number.isFinite(Number(word.end)) &&
     Number(word.end) > clipStart && Number(word.start) < clipEnd && cleanCaptionText(word.word)
@@ -161,7 +163,7 @@ function buildAssCaptions(words, options = {}) {
     '',
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-    'Style: Default,' + selected.font + ',' + selected.size + ',' + selected.primary + ',&H000000FF,&H00000000,&H80000000,' + selected.bold + ',0,0,0,100,100,0,0,1,' + selected.outline + ',1,2,72,72,' + selected.margin + ',1',
+    'Style: Default,' + fontName + ',' + selected.size + ',' + selected.primary + ',&H000000FF,&H00000000,&H80000000,' + selected.bold + ',0,0,0,100,100,0,0,1,' + selected.outline + ',1,2,72,72,' + selected.margin + ',1',
     '',
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text'
