@@ -1,0 +1,467 @@
+(() => {
+  'use strict';
+  if (window.__viceclipsExtrasLoaded) return;
+  window.__viceclipsExtrasLoaded = true;
+
+  const $ = id => document.getElementById(id);
+  const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const safeJson = (value, fallback) => { try { return JSON.parse(value); } catch { return fallback; } };
+  const getSources = () => safeJson(localStorage.getItem('vc-sources') || '[]', []).filter(item => item && item.id && !item.audioOnly);
+  const getBrandKit = () => safeJson(localStorage.getItem('vc-brand-kit') || '{}', {});
+  const originalFetch = window.fetch.bind(window);
+
+  async function api(path, method, body) {
+    const response = await originalFetch(path, {
+      method: method || (body === undefined ? 'GET' : 'POST'),
+      credentials: 'same-origin',
+      headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body)
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || ('Request failed (' + response.status + ').'));
+    return data;
+  }
+
+  function showExtra(name, title) {
+    document.querySelectorAll('.view').forEach(view => view.classList.remove('active'));
+    document.querySelectorAll('.vc-extra-view').forEach(view => view.classList.remove('active'));
+    document.querySelectorAll('.nav [data-view]').forEach(button => button.classList.remove('active'));
+    document.querySelectorAll('[data-extra-view]').forEach(button => button.classList.toggle('active', button.dataset.extraView === name));
+    const target = $('view-' + name);
+    if (target) target.classList.add('active');
+    if ($('crumb')) $('crumb').textContent = title;
+    if (name === 'highlights') refreshSourceOptions();
+    if (name === 'brand') loadBrandKit();
+    if (name === 'social') loadSocialSourceOptions();
+  }
+
+  function clearExtra() {
+    document.querySelectorAll('.vc-extra-view').forEach(view => view.classList.remove('active'));
+    document.querySelectorAll('[data-extra-view]').forEach(button => button.classList.remove('active'));
+  }
+
+  const nav = document.querySelector('.sidebar .nav');
+  if (nav) {
+    nav.insertAdjacentHTML('beforeend',
+      '<button type="button" data-extra-view="highlights"><span class="nav-icon">✦</span><span class="nav-text">Smart Highlights</span></button>' +
+      '<button type="button" data-extra-view="brand"><span class="nav-icon">◇</span><span class="nav-text">Brand Kit</span></button>' +
+      '<button type="button" data-extra-view="social"><span class="nav-icon">↗</span><span class="nav-text">Social Studio</span></button>'
+    );
+    nav.querySelectorAll('[data-extra-view]').forEach(button => {
+      button.addEventListener('click', () => showExtra(button.dataset.extraView,
+        button.dataset.extraView === 'highlights' ? 'Smart Highlights' :
+        button.dataset.extraView === 'brand' ? 'Brand Kit' : 'Social Studio'));
+    });
+  }
+  document.querySelectorAll('.nav [data-view], [data-go]').forEach(button => {
+    button.addEventListener('click', () => { clearExtra(); });
+  });
+
+  const main = document.querySelector('.main');
+  if (main) {
+    main.insertAdjacentHTML('beforeend',
+      '<section class="view vc-extra-view" id="view-highlights">' +
+        '<div class="vc-extra-head"><div><div class="eyebrow">VICECLIPS MOMENT FINDER</div><h1>Smart Highlights</h1><p>Scan an imported video for scene changes, then review suggested moments and send the ones you like to Clip Studio.</p></div><span class="vc-extra-tag">VISUAL SCAN · BETA</span></div>' +
+        '<div class="vc-layout">' +
+          '<section class="vc-panel"><h2>Find moments in your video</h2><p>Choose a source and tell ViceClips how many short clips to suggest.</p>' +
+            '<div class="vc-field"><label for="vcHighlightSource">SOURCE VIDEO</label><select id="vcHighlightSource"><option value="">Import or download a video first</option></select></div>' +
+            '<div class="vc-inline"><div class="vc-field"><label for="vcHighlightCount">NUMBER OF CLIPS</label><select id="vcHighlightCount"><option>3</option><option selected>5</option><option>7</option><option>10</option></select></div>' +
+              '<div class="vc-field"><label for="vcHighlightLength">CLIP LENGTH</label><select id="vcHighlightLength"><option value="15">15 seconds</option><option value="30" selected>30 seconds</option><option value="45">45 seconds</option><option value="60">60 seconds</option><option value="90">90 seconds</option></select></div></div>' +
+            '<label class="vc-check"><input id="vcScanRights" type="checkbox"><span>I own this video or have the rights and platform permission needed to analyze and edit it.</span></label>' +
+            '<button class="vc-action" id="vcScanButton" type="button">✦ Scan for moments</button><div class="vc-status-line" id="vcScanStatus" role="status" aria-live="polite">Your Windows host performs the scan locally.</div>' +
+            '<div class="vc-progress"><span id="vcScanProgress"></span></div>' +
+            '<div class="vc-notice"><strong>Beta limitation:</strong> this first scanner detects visual scene-change activity. It does not yet understand what people say, identify jokes or gameplay events, or judge emotions. Those require the next speech-and-vision AI layer.</div>' +
+          '</section>' +
+          '<section class="vc-panel"><div class="vc-inline" style="justify-content:space-between"><div><h2>Suggested moments</h2><p id="vcHighlightSummary">Your scan results will appear here.</p></div><span class="vc-extra-tag" id="vcHighlightCountBadge">0 CLIPS</span></div>' +
+            '<div class="vc-stat-row"><div class="vc-stat"><strong id="vcSceneCount">—</strong><span>Scene changes</span></div><div class="vc-stat"><strong id="vcDurationStat">—</strong><span>Video duration</span></div><div class="vc-stat"><strong id="vcSourceStat">—</strong><span>Source status</span></div></div>' +
+            '<div class="vc-results" id="vcHighlightResults"><div class="vc-empty">Choose a source, then run Smart Highlights to see suggested moments.</div></div>' +
+          '</section>' +
+        '</div>' +
+        '<p class="vc-footer-note">The activity score is a visual-change heuristic, not a prediction of virality or viewer retention. Review every suggested moment before publishing.</p>' +
+      '</section>' +
+
+      '<section class="view vc-extra-view" id="view-brand">' +
+        '<div class="vc-extra-head"><div><div class="eyebrow">YOUR CREATOR IDENTITY</div><h1>Brand Kit</h1><p>Save a simple signature look and apply its export text and colour to clips rendered in Clip Studio.</p></div><span class="vc-extra-tag">SAVED IN THIS BROWSER</span></div>' +
+        '<div class="vc-layout">' +
+          '<section class="vc-panel"><h2>Brand settings</h2><p>These settings are stored in this browser. Your chosen overlay text and colour are used in new exports.</p>' +
+            '<div class="vc-field"><label for="vcBrandName">BRAND / CHANNEL NAME</label><input id="vcBrandName" maxlength="48" placeholder="e.g. Notuff Gaming"></div>' +
+            '<div class="vc-field"><label for="vcBrandTagline">TAGLINE</label><input id="vcBrandTagline" maxlength="80" placeholder="e.g. Best moments. No filler."></div>' +
+            '<div class="vc-field"><label for="vcBrandOverlay">DEFAULT VIDEO OVERLAY TEXT</label><input id="vcBrandOverlay" maxlength="100" placeholder="e.g. FOLLOW FOR MORE"></div>' +
+            '<div class="vc-field"><label for="vcBrandColor">SIGNATURE TEXT COLOUR</label><input id="vcBrandColor" type="color" value="#ffffff"></div>' +
+            '<button class="vc-action" id="vcSaveBrand" type="button">Save brand kit</button><div class="vc-status-line" id="vcBrandStatus" role="status"></div>' +
+          '</section>' +
+          '<section class="vc-panel"><h2>Live brand preview</h2><p>A preview of the channel identity and the overlay colour saved with your kit.</p>' +
+            '<div class="vc-brand-preview" id="vcBrandPreview"><div><strong id="vcBrandPreviewName">YOUR CHANNEL</strong><span id="vcBrandPreviewTagline">YOUR SIGNATURE STYLE</span></div></div>' +
+            '<div class="vc-notice">This starter applies a static text overlay to an exported clip. Full caption themes, word-by-word animation, logo placement and reusable multi-layer templates are not connected yet.</div>' +
+            '<button class="vc-action secondary" id="vcApplyBrand" type="button">Apply defaults in Clip Studio</button>' +
+          '</section>' +
+        '</div>' +
+      '</section>' +
+
+      '<section class="view vc-extra-view" id="view-social">' +
+        '<div class="vc-extra-head"><div><div class="eyebrow">PUBLISHING WORKSPACE</div><h1>Social Studio</h1><p>Prepare platform-ready titles, captions and hashtags, then copy your post pack into the social app you use.</p></div><span class="vc-extra-tag">POST PACK BUILDER</span></div>' +
+        '<div class="vc-layout">' +
+          '<section class="vc-panel"><h2>Build a post pack</h2><p>Use the clip title and a short description of the moment to prepare social copy.</p>' +
+            '<div class="vc-field"><label for="vcSocialSource">CLIP / SOURCE</label><select id="vcSocialSource"><option value="">Choose an imported video</option></select></div>' +
+            '<div class="vc-field"><label for="vcSocialMoment">WHAT HAPPENS IN THIS CLIP?</label><textarea id="vcSocialMoment" maxlength="240" placeholder="e.g. I survive a 1v4 clutch with one HP."></textarea></div>' +
+            '<div class="vc-field"><label for="vcSocialPlatform">PLATFORM</label><select id="vcSocialPlatform"><option value="TikTok">TikTok</option><option value="YouTube Shorts">YouTube Shorts</option><option value="Instagram Reels">Instagram Reels</option></select></div>' +
+            '<button class="vc-action" id="vcGeneratePack" type="button">Create post pack</button>' +
+            '<div class="vc-status-line" id="vcSocialStatus" role="status"></div>' +
+          '</section>' +
+          '<section class="vc-panel"><h2>Copy-ready post</h2><p>Review the copy, make any changes, then copy it.</p>' +
+            '<div class="vc-field"><label for="vcSocialOutput">TITLE, DESCRIPTION & HASHTAGS</label><textarea class="vc-copy-output" id="vcSocialOutput" placeholder="Your post pack will appear here."></textarea></div>' +
+            '<button class="vc-action secondary" id="vcCopyPack" type="button">Copy post pack</button>' +
+          '</section>' +
+        '</div>' +
+        '<section class="vc-panel" style="margin-top:16px"><h2>Hook Lab · A/B opening ideas</h2><p>Draft three alternative opening lines from your description. These are editable writing patterns, not AI-generated predictions.</p>' +
+          '<div class="vc-field"><label for="vcHookTopic">CLIP TOPIC OR MOMENT</label><input id="vcHookTopic" maxlength="160" placeholder="Describe the moment you want people to watch"></div>' +
+          '<button class="vc-action secondary" id="vcGenerateHooks" type="button">Draft 3 hook ideas</button>' +
+          '<div class="vc-hook-list" id="vcHookList" style="margin-top:12px"><div class="vc-empty">Describe your clip to draft different openings.</div></div>' +
+        '</section>' +
+        '<p class="vc-footer-note">Direct posting, OAuth account connections, scheduling calendars and platform analytics are not connected in this version. This page prepares copy for manual publishing.</p>' +
+      '</section>'
+    );
+  }
+
+  function refreshSourceOptions() {
+    const select = $('vcHighlightSource');
+    if (!select) return;
+    const previous = select.value;
+    const sources = getSources();
+    select.innerHTML = '';
+    if (!sources.length) {
+      select.add(new Option('Import or download a video first', ''));
+      return;
+    }
+    sources.forEach(source => select.add(new Option(source.title || source.filename || 'Video source', source.id)));
+    select.value = sources.some(source => source.id === previous) ? previous : sources[0].id;
+  }
+
+  function loadSocialSourceOptions() {
+    const select = $('vcSocialSource');
+    if (!select) return;
+    const previous = select.value;
+    const sources = getSources();
+    select.innerHTML = '';
+    if (!sources.length) {
+      select.add(new Option('Import or download a video first', ''));
+      return;
+    }
+    sources.forEach(source => select.add(new Option(source.title || source.filename || 'Video source', source.id)));
+    select.value = sources.some(source => source.id === previous) ? previous : sources[0].id;
+  }
+
+  function fmtTime(value) {
+    const total = Math.max(0, Math.floor(Number(value) || 0));
+    return String(Math.floor(total / 60)).padStart(2, '0') + ':' + String(total % 60).padStart(2, '0');
+  }
+
+  function saveLocalHistory(sourceId, start, end, score, reason) {
+    const list = safeJson(localStorage.getItem('vc-smart-suggestions') || '[]', []);
+    list.unshift({ sourceId, start, end, score, reason, created: Date.now() });
+    localStorage.setItem('vc-smart-suggestions', JSON.stringify(list.slice(0, 50)));
+  }
+
+  function renderSuggestions(data, sourceId) {
+    const root = $('vcHighlightResults');
+    root.innerHTML = '';
+    const suggestions = Array.isArray(data.suggestions) ? data.suggestions : [];
+    $('vcHighlightCountBadge').textContent = suggestions.length + ' CLIPS';
+    $('vcSceneCount').textContent = data.sceneCount === undefined ? '—' : String(data.sceneCount);
+    $('vcDurationStat').textContent = data.duration ? fmtTime(data.duration) : '—';
+    $('vcSourceStat').textContent = 'Scanned';
+    $('vcHighlightSummary').textContent = suggestions.length
+      ? 'Review each suggested range. Open one in Clip Studio to make your edit.'
+      : 'No scene-change candidates were found. Try another source or a different clip length.';
+    if (!suggestions.length) {
+      root.innerHTML = '<div class="vc-empty">No moments were suggested. This does not mean the video has no good highlights; this beta scanner only looks for visual scene changes.</div>';
+      return;
+    }
+    suggestions.forEach((item, index) => {
+      const card = document.createElement('article');
+      card.className = 'vc-result';
+      const rank = document.createElement('div');
+      rank.className = 'vc-result-rank';
+      rank.textContent = String(index + 1).padStart(2, '0');
+      const details = document.createElement('div');
+      details.className = 'vc-result-main';
+      const title = document.createElement('div');
+      title.className = 'vc-result-title';
+      title.textContent = fmtTime(item.start) + ' – ' + fmtTime(item.end);
+      const meta = document.createElement('div');
+      meta.className = 'vc-result-meta';
+      meta.textContent = (item.reason || 'Visual scene activity') + ' · ' + Math.round(item.duration || 0) + ' sec';
+      const scoreLine = document.createElement('div');
+      scoreLine.className = 'vc-progress';
+      const scoreFill = document.createElement('span');
+      scoreFill.style.width = Math.max(0, Math.min(100, Number(item.score) || 0)) + '%';
+      scoreLine.appendChild(scoreFill);
+      details.append(title, meta, scoreLine);
+      const side = document.createElement('div');
+      side.className = 'vc-score';
+      side.textContent = 'Activity ' + String(item.score || 0);
+      const actions = document.createElement('div');
+      actions.className = 'vc-result-actions';
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.className = 'vc-action secondary';
+      open.textContent = 'Open in editor';
+      open.addEventListener('click', () => openSuggestion(sourceId, item));
+      const copy = document.createElement('button');
+      copy.type = 'button';
+      copy.className = 'vc-action secondary';
+      copy.textContent = 'Copy time';
+      copy.addEventListener('click', () => copyText(fmtTime(item.start) + '–' + fmtTime(item.end)));
+      actions.append(open, copy);
+      card.append(rank, details, side);
+      root.append(card, actions);
+      saveLocalHistory(sourceId, item.start, item.end, item.score, item.reason);
+    });
+  }
+
+  async function copyText(value) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(value);
+      else {
+        const temp = document.createElement('textarea');
+        temp.value = value;
+        document.body.appendChild(temp);
+        temp.select();
+        document.execCommand('copy');
+        temp.remove();
+      }
+      if (window.notify) window.notify('Copied to clipboard.');
+    } catch { if (window.notify) window.notify('Could not copy text in this browser.'); }
+  }
+
+  function openSuggestion(sourceId, item) {
+    const select = $('clipSource');
+    const start = $('clipStart');
+    const end = $('clipEnd');
+    if (select) {
+      select.value = sourceId;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    if (start) {
+      start.value = Number(item.start).toFixed(1);
+      start.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    if (end) {
+      end.value = Number(item.end).toFixed(1);
+      end.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    const studio = document.querySelector('.nav [data-view="studio"]');
+    if (studio) studio.click();
+  }
+
+  async function startHighlightScan() {
+    const sourceId = $('vcHighlightSource').value;
+    const rights = $('vcScanRights').checked;
+    if (!sourceId) return setScanStatus('Import or download a video before scanning.');
+    if (!rights) return setScanStatus('Confirm that you have the rights to analyze and edit this video.');
+    const button = $('vcScanButton');
+    button.disabled = true;
+    button.textContent = 'Starting scan…';
+    $('vcHighlightResults').innerHTML = '<div class="vc-empty">Preparing your video scan…</div>';
+    $('vcHighlightProgress').style.width = '3%';
+    $('vcHighlightCountBadge').textContent = 'SCANNING';
+    $('vcSourceStat').textContent = 'Queued';
+    try {
+      const job = await api('/api/highlights', 'POST', {
+        sourceId: sourceId,
+        clipCount: Number($('vcHighlightCount').value),
+        clipSeconds: Number($('vcHighlightLength').value),
+        rightsConfirmed: true
+      });
+      setScanStatus(job.message || 'Waiting for your Windows PC.');
+      button.textContent = 'Scanning on your PC…';
+      let lastState = null;
+      while (true) {
+        await delay(1600);
+        lastState = await api('/api/highlights/' + encodeURIComponent(job.id), 'GET');
+        $('vcHighlightProgress').style.width = Math.max(3, Math.min(100, Number(lastState.progress) || 0)) + '%';
+        setScanStatus(lastState.message || 'Scanning visual scene changes on your Windows PC.');
+        if (lastState.status === 'completed') {
+          renderSuggestions(lastState, sourceId);
+          setScanStatus('Scan complete. Choose a moment to open it in Clip Studio.');
+          break;
+        }
+        if (lastState.status === 'failed') throw new Error(lastState.error || 'The visual scan failed.');
+        if (!['queued', 'processing'].includes(lastState.status)) throw new Error('Unexpected scan state: ' + String(lastState.status));
+      }
+    } catch (error) {
+      setScanStatus(error.message || 'The scan could not be completed.');
+      $('vcHighlightResults').innerHTML = '<div class="vc-empty">' + escapeText(error.message || 'The scan could not be completed.') + '</div>';
+      $('vcHighlightCountBadge').textContent = 'FAILED';
+      $('vcSourceStat').textContent = 'Failed';
+    } finally {
+      button.disabled = false;
+      button.textContent = '✦ Scan again';
+    }
+  }
+
+  function setScanStatus(message) {
+    if ($('vcScanStatus')) $('vcScanStatus').textContent = message;
+  }
+
+  function escapeText(value) {
+    return String(value).replace(/[&<>"']/g, character => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[character]);
+  }
+
+  function loadBrandKit() {
+    const kit = getBrandKit();
+    if ($('vcBrandName')) $('vcBrandName').value = kit.name || '';
+    if ($('vcBrandTagline')) $('vcBrandTagline').value = kit.tagline || '';
+    if ($('vcBrandOverlay')) $('vcBrandOverlay').value = kit.defaultOverlay || '';
+    if ($('vcBrandColor')) $('vcBrandColor').value = /^#[0-9a-f]{6}$/i.test(kit.color || '') ? kit.color : '#ffffff';
+    updateBrandPreview();
+  }
+
+  function updateBrandPreview() {
+    const name = ($('vcBrandName').value || '').trim() || 'YOUR CHANNEL';
+    const tagline = ($('vcBrandTagline').value || '').trim() || 'YOUR SIGNATURE STYLE';
+    $('vcBrandPreviewName').textContent = name.toUpperCase();
+    $('vcBrandPreviewTagline').textContent = tagline.toUpperCase();
+    $('vcBrandPreviewName').style.color = $('vcBrandColor').value || '#ffffff';
+  }
+
+  function saveBrandKit() {
+    const kit = {
+      name: $('vcBrandName').value.trim().slice(0, 48),
+      tagline: $('vcBrandTagline').value.trim().slice(0, 80),
+      defaultOverlay: $('vcBrandOverlay').value.trim().slice(0, 100),
+      color: $('vcBrandColor').value
+    };
+    localStorage.setItem('vc-brand-kit', JSON.stringify(kit));
+    updateBrandPreview();
+    $('vcBrandStatus').textContent = 'Brand kit saved in this browser.';
+    if ($('vcOverlayText') && !$('vcOverlayText').value.trim()) $('vcOverlayText').value = kit.defaultOverlay;
+    if ($('vcOverlayColor')) $('vcOverlayColor').value = kit.color;
+  }
+
+  function applyBrandDefaults() {
+    const kit = getBrandKit();
+    if ($('vcOverlayText')) $('vcOverlayText').value = kit.defaultOverlay || '';
+    if ($('vcOverlayColor')) $('vcOverlayColor').value = kit.color || '#ffffff';
+    const studio = document.querySelector('.nav [data-view="studio"]');
+    if (studio) studio.click();
+    if (window.notify) window.notify('Brand overlay defaults applied in Clip Studio.');
+  }
+
+  function titleFromSource(source) {
+    return (source && (source.title || source.filename) || 'My video').replace(/\.[a-z0-9]{2,5}$/i, '');
+  }
+
+  function buildPostPack() {
+    const sources = getSources();
+    const source = sources.find(item => item.id === $('vcSocialSource').value);
+    const topic = $('vcSocialMoment').value.trim();
+    if (!source) {
+      $('vcSocialStatus').textContent = 'Choose a video source first.';
+      return;
+    }
+    if (!topic) {
+      $('vcSocialStatus').textContent = 'Describe what happens in this clip first.';
+      return;
+    }
+    const platform = $('vcSocialPlatform').value;
+    const cleanTitle = topic.replace(/[.!?]+$/g, '').trim();
+    const hook = platform === 'YouTube Shorts' ? 'You need to see this: ' + cleanTitle :
+      platform === 'Instagram Reels' ? 'Wait for it — ' + cleanTitle :
+      'POV: ' + cleanTitle;
+    const tags = platform === 'YouTube Shorts'
+      ? '#Shorts #Gaming #Highlights'
+      : platform === 'Instagram Reels'
+        ? '#Reels #Gaming #Creator'
+        : '#TikTok #Gaming #FYP';
+    $('vcSocialOutput').value = hook + '\n\n' + titleFromSource(source) + '\n\n' + tags;
+    $('vcSocialStatus').textContent = 'Post pack drafted for ' + platform + '. Edit it before publishing.';
+  }
+
+  function generateHooks() {
+    const topic = $('vcHookTopic').value.trim();
+    const root = $('vcHookList');
+    if (!topic) {
+      root.innerHTML = '<div class="vc-empty">Add a short description of the moment first.</div>';
+      return;
+    }
+    const clean = topic.replace(/[.!?]+$/g, '');
+    const hooks = [
+      'I did not expect this: ' + clean,
+      'Watch what happens when ' + clean.charAt(0).toLowerCase() + clean.slice(1),
+      'The moment everything changed: ' + clean
+    ];
+    root.innerHTML = '';
+    hooks.forEach(hook => {
+      const row = document.createElement('div');
+      row.className = 'vc-hook';
+      const text = document.createElement('p');
+      text.textContent = hook;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'vc-action secondary';
+      button.textContent = 'Copy';
+      button.addEventListener('click', () => copyText(hook));
+      row.append(text, button);
+      root.appendChild(row);
+    });
+  }
+
+  // Add practical framing, brand-overlay and audio-normalization options to the existing clip render form.
+  const details = document.querySelector('#view-studio .details-panel');
+  const selectionSummary = details && details.querySelector('.selection-summary');
+  if (details && selectionSummary && !document.getElementById('vcEditorExtras')) {
+    const box = document.createElement('section');
+    box.className = 'vc-editor-extras';
+    box.id = 'vcEditorExtras';
+    box.innerHTML =
+      '<div class="vc-editor-extras-head"><strong>EXPORT STYLE</strong><span class="vc-extra-tag">LOCAL RENDER</span></div>' +
+      '<div class="vc-inline"><div class="vc-field"><label for="vcAspectRatio">ASPECT RATIO</label><select id="vcAspectRatio"><option value="9:16">Vertical · 9:16</option><option value="1:1">Square · 1:1</option><option value="16:9">Landscape · 16:9</option></select></div>' +
+      '<div class="vc-field"><label for="vcFraming">FRAMING</label><select id="vcFraming"><option value="fill">Fill frame</option><option value="fit">Fit entire frame</option></select></div></div>' +
+      '<div class="vc-field"><label for="vcOverlayText">BRAND TEXT OVERLAY · OPTIONAL</label><input id="vcOverlayText" maxlength="100" placeholder="e.g. FOLLOW FOR MORE"></div>' +
+      '<div class="vc-field"><label for="vcOverlayColor">OVERLAY COLOUR</label><input id="vcOverlayColor" type="color" value="#ffffff"></div>' +
+      '<label class="vc-check"><input id="vcAudioEnhance" type="checkbox"><span>Normalize audio loudness for a more consistent listening level.</span></label>' +
+      '<div class="vc-footer-note">This export overlay is a single static text layer, not synchronized subtitles. Smart speaker tracking and animated word captions are not enabled yet.</div>';
+    selectionSummary.before(box);
+    const kit = getBrandKit();
+    if ($('vcOverlayText') && kit.defaultOverlay) $('vcOverlayText').value = kit.defaultOverlay;
+    if ($('vcOverlayColor') && kit.color) $('vcOverlayColor').value = kit.color;
+  }
+
+  // Extend the current app's existing /api/clip call without replacing its original UI logic.
+  if (!window.__vcClipFetchExtended) {
+    window.__vcClipFetchExtended = true;
+    window.fetch = function(input, init) {
+      const url = typeof input === 'string' ? input : (input && input.url) || '';
+      if (url === '/api/clip' && init && typeof init.body === 'string') {
+        try {
+          const body = JSON.parse(init.body);
+          body.aspectRatio = $('vcAspectRatio') ? $('vcAspectRatio').value : '9:16';
+          body.layout = $('vcFraming') ? $('vcFraming').value : 'fill';
+          body.overlayText = $('vcOverlayText') ? $('vcOverlayText').value.trim() : '';
+          body.overlayColor = $('vcOverlayColor') ? $('vcOverlayColor').value : '#ffffff';
+          body.audioEnhance = $('vcAudioEnhance') ? $('vcAudioEnhance').checked : false;
+          init = Object.assign({}, init, { body: JSON.stringify(body) });
+        } catch { /* Leave the original request untouched if it is not valid JSON. */ }
+      }
+      return originalFetch(input, init);
+    };
+  }
+
+  if ($('vcScanButton')) $('vcScanButton').addEventListener('click', startHighlightScan);
+  if ($('vcSaveBrand')) $('vcSaveBrand').addEventListener('click', saveBrandKit);
+  if ($('vcBrandApply')) $('vcBrandApply').addEventListener('click', applyBrandDefaults);
+  if ($('vcApplyBrand')) $('vcApplyBrand').addEventListener('click', applyBrandDefaults);
+  ['vcBrandName','vcBrandTagline','vcBrandColor'].forEach(id => {
+    if ($(id)) $(id).addEventListener('input', updateBrandPreview);
+  });
+  if ($('vcGeneratePack')) $('vcGeneratePack').addEventListener('click', buildPostPack);
+  if ($('vcCopyPack')) $('vcCopyPack').addEventListener('click', () => copyText($('vcSocialOutput').value));
+  if ($('vcGenerateHooks')) $('vcGenerateHooks').addEventListener('click', generateHooks);
+
+  refreshSourceOptions();
+  loadSocialSourceOptions();
+  loadBrandKit();
+})();
