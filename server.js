@@ -1906,8 +1906,6 @@ app.get('/api/worker/next', windowsWorkerApi, (req, res) => {
       captionFont: clip.captionFont || 'Arial',
       thumbnailText: clip.thumbnailText || '',
       thumbnailTime: Number.isFinite(clip.thumbnailTime) ? clip.thumbnailTime : null,
-      thumbnailStyle: clip.thumbnailStyle || 'gaming',
-      thumbnailColor: clip.thumbnailColor || clip.overlayColor || '#ffffff'
     } });
   }
 
@@ -3490,10 +3488,6 @@ app.post('/api/clip', privateApi, async (req, res) => {
       throw new Error('Choose a thumbnail frame inside the selected clip.');
     }
     const thumbnailTime = thumbnailTimeRaw === null ? null : thumbnailTimeRaw;
-    const thumbnailStyle = String(req.body.thumbnailStyle || 'gaming').toLowerCase();
-    if (!['gaming','podcast','neon','clean','minimal'].includes(thumbnailStyle)) throw new Error('Choose a supported thumbnail template.');
-    const thumbnailColor = String(req.body.thumbnailColor || overlayColor);
-    if (!/^#[0-9a-f]{6}$/i.test(thumbnailColor)) throw new Error('Choose a valid thumbnail title colour.');
     if (transcriptionId) {
       const transcript = getWorkspaceRecord(req, transcriptionJobs, transcriptionId);
       if (!transcript || transcript.status !== 'completed' || transcript.sourceId !== sourceId || !transcript.words.length) {
@@ -3511,7 +3505,7 @@ app.post('/api/clip', privateApi, async (req, res) => {
     const clip = {
       id, dir, sourceId, start, end, duration, aspectRatio, layout, workspaceId:req.workspaceId || 'legacy-shared',
       creditReservationKey, creditsReserved:creditReservation.charged?creditReservation.amount:0,
-      overlayText, overlayColor, audioEnhance, focalX, smartReframe, brollSourceId, brollSourceStart, brollAt, brollDuration, voiceoverAssetId, voiceoverAt, voiceoverVolume, transcriptionId, captionStyle, captionFont, thumbnailText, thumbnailTime, thumbnailStyle, thumbnailColor,
+      overlayText, overlayColor, audioEnhance, focalX, smartReframe, brollSourceId, brollSourceStart, brollAt, brollDuration, voiceoverAssetId, voiceoverAt, voiceoverVolume, transcriptionId, captionStyle, captionFont, thumbnailText, thumbnailTime,
       status: 'queued', progress: 0,
       message: onlineWindowsWorkers().length
         ? 'Queued for local Windows rendering'
