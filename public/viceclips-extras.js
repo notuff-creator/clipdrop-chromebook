@@ -578,8 +578,15 @@
     updateBrandPreview();
   }
 
-  function loadBrandKit() {
-    const kit = getBrandKit();
+  async function loadBrandKit() {
+    let kit = getBrandKit();
+    try {
+      const response = await api('/api/brand-kit','GET');
+      if (response && response.kit) {
+        kit = response.kit;
+        localStorage.setItem('vc-brand-kit',JSON.stringify(kit));
+      }
+    } catch {}
     if ($('vcBrandName')) $('vcBrandName').value = kit.name || '';
     if ($('vcBrandTagline')) $('vcBrandTagline').value = kit.tagline || '';
     if ($('vcBrandOverlay')) $('vcBrandOverlay').value = kit.defaultOverlay || '';
@@ -600,7 +607,7 @@
     $('vcBrandPreview').style.background = backgrounds[template] || backgrounds.custom;
   }
 
-  function saveBrandKit() {
+  async function saveBrandKit() {
     const kit = {
       name: $('vcBrandName').value.trim().slice(0, 48),
       tagline: $('vcBrandTagline').value.trim().slice(0, 80),
@@ -609,12 +616,26 @@
       template: $('vcBrandTemplate').value,
       captionStyle: $('vcBrandCaptionStyle').value
     };
+    const button=$('vcSaveBrand');
+    if(button){button.disabled=true;button.textContent='Saving…';}
     localStorage.setItem('vc-brand-kit', JSON.stringify(kit));
+    let synced=false;
+    try {
+      const response=await api('/api/brand-kit','PUT',kit);
+      if(response&&response.kit){
+        Object.assign(kit,response.kit);
+        localStorage.setItem('vc-brand-kit',JSON.stringify(kit));
+        synced=true;
+      }
+    } catch {}
     updateBrandPreview();
-    $('vcBrandStatus').textContent = 'Brand template saved in this browser and ready for new exports.';
+    $('vcBrandStatus').textContent = synced
+      ? 'Brand kit saved to your workspace and synced across devices.'
+      : 'Brand kit saved in this browser. Add a PostgreSQL-backed account to sync it across devices.';
     if ($('vcOverlayText') && !$('vcOverlayText').value.trim()) $('vcOverlayText').value = kit.defaultOverlay;
     if ($('vcOverlayColor')) $('vcOverlayColor').value = kit.color;
     window.dispatchEvent(new Event('viceclips:brand-updated'));
+    if(button){button.disabled=false;button.textContent='Save brand kit';}
   }
 
   function applyBrandDefaults() {
