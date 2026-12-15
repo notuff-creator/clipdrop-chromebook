@@ -1341,6 +1341,91 @@ app.get('/api/v1/clips', apiKeyAuth, (req, res) => {
   res.json({clips:list});
 });
 
+
+app.get('/api/v1/jobs/:id', apiKeyAuth, (req, res) => {
+  if (!requireApiScope(req,'jobs:read')) return res.status(403).json({ error: 'API key needs jobs:read permission.' });
+  const job=getWorkspaceRecord(req,jobs,req.params.id);
+  if(!job) return res.status(404).json({error:'Job not found in this workspace.'});
+  res.json({job:publicJob(job)});
+});
+
+app.post('/api/v1/downloads', apiKeyAuth, async (req, res) => {
+  if (!requireApiScope(req,'jobs:write')) return res.status(403).json({ error: 'API key needs jobs:write permission.' });
+  try {
+    if(req.body.rightsConfirmed!==true) throw new Error('Confirm that you own the video or have permission to process it.');
+    const url=await validateMediaUrl(String(req.body.url||'').trim());
+    if(!onlineWindowsWorkers().length) return res.status(503).json({error:'The owner Windows worker is offline. The download has not been queued.'});
+    const quality=String(req.body.quality||'best'),format=String(req.body.format||'mp4').toLowerCase();
+    if(!QUALITY[quality]||!VIDEO_EXT.includes(format)) throw new Error('Choose a supported video quality and output format.');
+    const waiting=[...jobs.values()].filter(job=>job.engine==='windows'&&['queued','downloading'].includes(job.status)).length;
+    if(waiting>=MAX_ACTIVE+5) return res.status(429).json({error:'The local Windows worker queue is full. Retry when a job finishes.'});
+    const id=crypto.randomUUID(),dir=path.join(ROOT,id);
+    await fsp.mkdir(dir,{recursive:true});
+    const job={id,dir,url,mode:'video',audioOnly:false,quality,format,audioQuality:'best',
+      options:{embedMetadata:true,embedThumbnail:true,embedChapters:false,writeSubtitles:false,sponsorBlock:false},
+      engine:'windows',status:'queued',progress:0,title:'Preparing source',message:'Waiting for Windows helper',
+      createdAt:Date.now(),workspaceId:req.workspaceId};
+    jobs.set(id,job);
+    res.status(202).json({id,status:job.status,message:job.message});
+  } catch(error) { apiError(res,error,400); }
+});
+
+app.post('/api/v1/clips', apiKeyAuth, async (req, res) => {
+  if (!requireApiScope(req,'clips:write')) return res.status(403).json({ error: 'API key needs clips:write permission.' });
+  try {
+    const sourceId=String(req.body.sourceId||'');
+    const source=getWorkspaceRecord(req,jobs,sourceId);
+    if(!source||source.status!=='completed'||!source.filePath||source.audioOnly) throw new Error('Choose a completed source video in this workspace.');
+    const start=Number(req.body.start),end=Number(req.body.end),duration=end-start;
+    const sourceDuration=Number(source.duration)>0?Number(source.duration):24*60*60;
+    if(!Number.isFinite(start)||!Number.isFinite(end)||start<0||duration<1||duration>180||end>sourceDuration) throw new Error('Choose a clip between 1 and 180 seconds inside the source duration.');
+    const aspectRatio=String(req.body.aspectRatio||'9:16');
+    if(!['9:16','1:1','16:9'].includes(aspectRatio)) throw new Error('Choose 9:16, 1:1 or 16:9 output.');
+    const captionStyle=String(req.body.captionStyle||'karaoke').toLowerCase();
+    if(!['karaoke','gaming','podcast','neon','bold','clean'].includes(captionStyle)) throw new Error('Choose a supported caption style.');
+    const smartReframe=req.body.smartReframe===true;
+    if(smartReframe&&!groqApiKey()) throw new Error('AI Reframe is not configured on the ViceClips server.');
+    const transcriptionId=String(req.body.transcriptionId||'');
+    if(transcriptionId){
+      const transcript=getWorkspaceRecord(req,transcriptionJobs,transcriptionId);
+      if(!transcript||transcript.status!=='completed'||transcript.sourceId!==sourceId||!transcript.words.length) throw new Error('A completed transcript for this source is required.');
+    }
+    const id=crypto.randomUUID(),dir=path.join(ROOT,'clip-'+id);
+    await fsp.mkdir(dir,{recursive:true});
+    const clip={id,dir,sourceId,start,end,duration,aspectRatio,layout:req.body.layout==='fit'?'fit':'fill',
+      workspaceId:req.workspaceId,overlayText:String(req.body.overlayText||'').trim().slice(0,100),
+      overlayColor:/^#[0-9a-f]{6}$/i.test(String(req.body.overlayColor||''))?String(req.body.overlayColor):'#ffffff',
+      audioEnhance:req.body.audioEnhance===true,focalX:Math.max(0,Math.min(100,Number(req.body.focalX)||50)),smartReframe,
+      brollSourceId:'',brollSourceStart:0,brollAt:0,brollDuration:0,voiceoverAssetId:'',voiceoverAt:0,voiceoverVolume:1,
+      transcriptionId,captionStyle,thumbnailText:String(req.body.thumbnailText||'').trim().slice(0,80),
+      status:'queued',progress:0,message:onlineWindowsWorkers().length?'Queued for local Windows rendering':'Waiting for the Windows host to reconnect',
+      createdAt:Date.now(),filename:'ViceClips-'+id+'.mp4'};
+    clips.set(id,clip);
+    res.status(202).json({id,status:clip.status,message:clip.message});
+  } catch(error) { apiError(res,error,400); }
+});
+
+app.get('/api/v1/clips/:id', apiKeyAuth, (req, res) => {
+  if (!requireApiScope(req,'clips:read')) return res.status(403).json({ error: 'API key needs clips:read permission.' });
+  const clip=getWorkspaceRecord(req,clips,req.params.id);
+  if(!clip) return res.status(404).json({error:'Clip not found in this workspace.'});
+  res.json({clip:{id:clip.id,status:clip.status,progress:clip.progress||0,message:clip.message||'',filename:clip.filename,
+    aspectRatio:clip.aspectRatio||'9:16',thumbnailReady:!!clip.thumbnailPath,createdAt:clip.createdAt}});
+});
+
+app.get('/api/v1/clips/:id/timeline.fcpxml', apiKeyAuth, (req, res) => {
+  if (!requireApiScope(req,'timeline:export')) return res.status(403).json({ error: 'API key needs timeline:export permission.' });
+  try {
+    const clip=getWorkspaceRecord(req,clips,req.params.id);
+    if(!clip||clip.status!=='completed'||!clip.filePath) return res.status(404).json({error:'Completed clip not found in this workspace.'});
+    const source=getWorkspaceRecord(req,jobs,clip.sourceId);
+    if(!source) return res.status(404).json({error:'Original source video has expired.'});
+    const broll=clip.brollSourceId?getWorkspaceRecord(req,jobs,clip.brollSourceId):null;
+    const voice=clip.voiceoverAssetId?getWorkspaceRecord(req,voiceoverAssets,clip.voiceoverAssetId):null;
+    res.type('application/xml; charset=utf-8').send(buildFcpxml(clip,source,broll,voice));
+  } catch(error) { apiError(res,error,400); }
+});
+
 const MCP_PROTOCOL_VERSION = '2026-07-28';
 const MCP_TOOLS = [
   {
