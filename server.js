@@ -1126,7 +1126,8 @@ app.get('/api/worker/next', windowsWorkerApi, (req, res) => {
       voiceoverAt: Number(clip.voiceoverAt) || 0,
       voiceoverVolume: Number.isFinite(clip.voiceoverVolume) ? clip.voiceoverVolume : 1,
       transcriptionId: clip.transcriptionId || '',
-      captionStyle: clip.captionStyle || 'karaoke'
+      captionStyle: clip.captionStyle || 'karaoke',
+      thumbnailText: clip.thumbnailText || ''
     } });
   }
 
@@ -2314,6 +2315,7 @@ app.post('/api/clip', privateApi, async (req, res) => {
     const transcriptionId = String(req.body.transcriptionId || '');
     const captionStyle = String(req.body.captionStyle || 'karaoke').toLowerCase();
     if (!['karaoke', 'bold', 'clean'].includes(captionStyle)) throw new Error('Choose a supported caption style.');
+    const thumbnailText = String(req.body.thumbnailText || '').trim().slice(0, 80);
     if (transcriptionId) {
       const transcript = getWorkspaceRecord(req, transcriptionJobs, transcriptionId);
       if (!transcript || transcript.status !== 'completed' || transcript.sourceId !== sourceId || !transcript.words.length) {
@@ -2325,7 +2327,7 @@ app.post('/api/clip', privateApi, async (req, res) => {
     await fsp.mkdir(dir, { recursive: true });
     const clip = {
       id, dir, sourceId, start, end, duration, aspectRatio, layout, workspaceId:req.workspaceId || 'legacy-shared',
-      overlayText, overlayColor, audioEnhance, focalX, smartReframe, brollSourceId, brollSourceStart, brollAt, brollDuration, voiceoverAssetId, voiceoverAt, voiceoverVolume, transcriptionId, captionStyle,
+      overlayText, overlayColor, audioEnhance, focalX, smartReframe, brollSourceId, brollSourceStart, brollAt, brollDuration, voiceoverAssetId, voiceoverAt, voiceoverVolume, transcriptionId, captionStyle, thumbnailText,
       status: 'queued', progress: 0,
       message: onlineWindowsWorkers().length
         ? 'Queued for local Windows rendering'
