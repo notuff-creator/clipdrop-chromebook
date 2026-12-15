@@ -776,7 +776,7 @@ test('finished clips can export a workspace-scoped FCPXML timeline', async () =>
   try {
     const response=await call('/api/clip/'+clipId+'/edit-xml',{headers:auth()});
     assert.equal(response.status,200);
-    assert.match(response.headers.get('content-type')||'',/application\\/xml/);
+    assert.ok((response.headers.get('content-type') || '').includes('application/xml'));
     const xml=await response.text();
     assert.match(xml,/<fcpxml version="1.10">/);
     assert.match(xml,/main &amp; source\\.mp4/);
