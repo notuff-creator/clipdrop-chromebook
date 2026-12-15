@@ -2856,6 +2856,92 @@ app.get('/api/ai-highlights/:id', privateApi, (req, res) => {
 
 
 
+
+const CALENDAR_PLATFORMS = new Set(['TikTok','YouTube Shorts','Instagram Reels','Facebook Reels','LinkedIn','X']);
+
+app.get('/api/calendar/posts', privateApi, async (req, res) => {
+  if (!req.userId || !req.workspaceId || req.workspaceId === 'legacy-shared') {
+    return res.status(403).json({ error: 'Sign in to a personal workspace to sync your content calendar across devices.' });
+  }
+  const pool = getPool();
+  if (!pool) return res.status(503).json({ error: 'Persistent calendar storage needs DATABASE_URL.' });
+  try {
+    const result = await pool.query(
+      "SELECT id, platform, caption, scheduled_at, status, created_at, updated_at FROM vc_scheduled_posts WHERE workspace_id = $1 AND status <> 'cancelled' ORDER BY scheduled_at ASC LIMIT 200",
+      [req.workspaceId]
+    );
+    res.setHeader('Cache-Control','private, no-store');
+    res.json({ posts: result.rows.map(row => ({
+      id: row.id, platform: row.platform, caption: row.caption,
+      scheduledAt: row.scheduled_at, status: row.status,
+      createdAt: row.created_at, updatedAt: row.updated_at,
+      automaticPublishing: false
+    })) });
+  } catch (error) { apiError(res,error,503); }
+});
+
+app.post('/api/calendar/posts', privateApi, async (req, res) => {
+  if (!req.userId || !req.workspaceId || req.workspaceId === 'legacy-shared') {
+    return res.status(403).json({ error: 'Sign in to a personal workspace to sync your content calendar across devices.' });
+  }
+  if (req.workspaceRole === 'viewer') return res.status(403).json({ error: 'Viewer access cannot create scheduled posts.' });
+  const pool = getPool();
+  if (!pool) return res.status(503).json({ error: 'Persistent calendar storage needs DATABASE_URL.' });
+  try {
+    const platform = String(req.body.platform || '');
+    const caption = String(req.body.caption || '').trim().slice(0,2200);
+    const scheduledAt = new Date(req.body.scheduledAt);
+    if (!CALENDAR_PLATFORMS.has(platform)) throw new Error('Choose a supported social platform.');
+    if (!caption) throw new Error('Add a caption before scheduling.');
+    if (!Number.isFinite(scheduledAt.getTime())) throw new Error('Choose a valid date and time.');
+    const result = await pool.query(
+      "INSERT INTO vc_scheduled_posts (workspace_id, platform, caption, scheduled_at, status, created_by) VALUES ($1,$2,$3,$4,'scheduled',$5) RETURNING id, platform, caption, scheduled_at, status, created_at, updated_at",
+      [req.workspaceId,platform,caption,scheduledAt,req.userId]
+    );
+    res.status(201).json({ post: {
+      id: result.rows[0].id, platform: result.rows[0].platform,
+      caption: result.rows[0].caption, scheduledAt: result.rows[0].scheduled_at,
+      status: result.rows[0].status, automaticPublishing: false
+    }});
+  } catch (error) { apiError(res,error,400); }
+});
+
+app.patch('/api/calendar/posts/:id', privateApi, async (req, res) => {
+  if (!req.userId || !req.workspaceId || req.workspaceId === 'legacy-shared') {
+    return res.status(403).json({ error: 'Sign in to a personal workspace to update your content calendar.' });
+  }
+  if (req.workspaceRole === 'viewer') return res.status(403).json({ error: 'Viewer access cannot update scheduled posts.' });
+  const status = String(req.body.status || '');
+  if (!['scheduled','published'].includes(status)) return res.status(400).json({ error: 'Choose a supported calendar status.' });
+  const pool = getPool();
+  if (!pool) return res.status(503).json({ error: 'Persistent calendar storage needs DATABASE_URL.' });
+  try {
+    const result = await pool.query(
+      'UPDATE vc_scheduled_posts SET status=$1, updated_at=now() WHERE id=$2 AND workspace_id=$3 RETURNING id, status',
+      [status,req.params.id,req.workspaceId]
+    );
+    if (!result.rows.length) return res.status(404).json({ error: 'Calendar item was not found in this workspace.' });
+    res.json({ ok:true, id:result.rows[0].id, status:result.rows[0].status });
+  } catch (error) { apiError(res,error,400); }
+});
+
+app.delete('/api/calendar/posts/:id', privateApi, async (req, res) => {
+  if (!req.userId || !req.workspaceId || req.workspaceId === 'legacy-shared') {
+    return res.status(403).json({ error: 'Sign in to a personal workspace to update your content calendar.' });
+  }
+  if (req.workspaceRole === 'viewer') return res.status(403).json({ error: 'Viewer access cannot delete scheduled posts.' });
+  const pool = getPool();
+  if (!pool) return res.status(503).json({ error: 'Persistent calendar storage needs DATABASE_URL.' });
+  try {
+    const result = await pool.query(
+      'DELETE FROM vc_scheduled_posts WHERE id=$1 AND workspace_id=$2 RETURNING id',
+      [req.params.id,req.workspaceId]
+    );
+    if (!result.rows.length) return res.status(404).json({ error: 'Calendar item was not found in this workspace.' });
+    res.status(204).end();
+  } catch (error) { apiError(res,error,400); }
+});
+
 app.post('/api/social/copy', privateApi, async (req, res) => {
   const apiKey = groqApiKey();
   if (!apiKey) return res.status(503).json({ error: 'AI social copy is not configured. The owner must add VICECLIPS_GROQ_API_KEY to the hosting environment.' });
