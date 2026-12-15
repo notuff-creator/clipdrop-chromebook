@@ -432,7 +432,7 @@
       if (data.outputText !== data.originalText) {
         const translated = document.createElement('p'); translated.className='vc-ai-translation'; translated.textContent=data.outputText; root.appendChild(translated);
       }
-      data.chunks.forEach((chunk,index)=>{
+      for (const [index,chunk] of data.chunks.entries()) {
         const row=document.createElement('article');row.className='vc-ai-voice-chunk';
         const heading=document.createElement('b');heading.textContent='Audio segment '+(index+1);
         const script=document.createElement('p');script.textContent=chunk.text;
@@ -441,8 +441,27 @@
         const blob=new Blob([bytes],{type:'audio/wav'}),url=URL.createObjectURL(blob);voiceObjectUrls.push(url);
         const audio=document.createElement('audio');audio.controls=true;audio.preload='none';audio.src=url;
         const download=document.createElement('a');download.className='vc-action secondary';download.href=url;download.download='ViceClips-voiceover-'+(index+1)+'.wav';download.textContent='Download WAV';
-        row.append(heading,script,audio,download);root.appendChild(row);
-      });
+        const useTrack=document.createElement('button');useTrack.type='button';useTrack.className='vc-action';useTrack.textContent='Saving audio track…';useTrack.disabled=true;
+        row.append(heading,script,audio,download,useTrack);root.appendChild(row);
+        try {
+          const filename='ViceClips-'+data.language+'-'+data.voice+'-'+(index+1)+'.wav';
+          const saved=await uploadVoiceoverAsset(blob,filename);
+          const list=getVoiceoverAssets();
+          const asset={id:saved.id,label:data.voice+' · segment '+(index+1),filename:saved.filename||filename,createdAt:Date.now()};
+          list.push(asset);saveVoiceoverAssets(list);
+          refreshVoiceoverOptions();
+          useTrack.disabled=false;useTrack.textContent='Use in next render';
+          useTrack.addEventListener('click',()=>{
+            $('vcAiVoiceTrack').value=asset.id;
+            $('vcAiVoiceAt').value=0;
+            notify('Voiceover added to the next clip render. It will be mixed with the original audio.');
+          });
+          $('vcAiVoiceStatus').textContent='Generated '+(index+1)+' of '+data.chunks.length+' voice segment(s) and saved a temporary audio track.';
+        } catch(uploadError) {
+          useTrack.textContent='Track save failed';useTrack.title=uploadError.message||'Could not save voiceover track.';
+          $('vcAiVoiceStatus').textContent='Audio preview is ready, but this segment could not be attached: '+(uploadError.message||'Upload failed.');
+        }
+      }
       if(!data.chunks.length)root.innerHTML='<div class="vc-empty">No audio segments were returned.</div>';
     } catch(e) {
       $('vcAiVoiceStatus').textContent=e.message||'Voice generation failed.';
