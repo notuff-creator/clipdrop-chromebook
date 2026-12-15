@@ -365,6 +365,63 @@ function Invoke-HighlightScan($Job) {
     }
 }
 
+
+function Invoke-Transcription($Job) {
+    $jobId = [string]$Job.id
+    $jobDir = Join-Path $JobsDir ('transcription-' + $jobId)
+    New-Item -ItemType Directory -Force -Path $jobDir | Out-Null
+    $sourcePath = Join-Path $jobDir 'source.mp4'
+    try {
+        Write-Status 'Preparing timestamped speech transcription with the AI provider.'
+        $headers = @{ Authorization = 'Bearer ' + $script:WorkerToken }
+        $sourceUri = $script:ServerUrl.TrimEnd('/') + '/api/worker/transcriptions/' + $jobId + '/source'
+        Invoke-WebRequest -UseBasicParsing -Uri $sourceUri -Method Get -Headers $headers -OutFile $sourcePath -TimeoutSec 1800
+
+        $durationText = (& $FfprobePath -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 $sourcePath 2>&1 | Select-Object -Last 1)
+        $duration = 0.0
+        $parsed = [double]::TryParse([string]$durationText, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$duration)
+        if (-not $parsed -or $duration -le 0) { throw 'FFprobe could not read the source video duration.' }
+
+        $pattern = Join-Path $jobDir 'audio-%03d.flac'
+        & $FfmpegPath -hide_banner -loglevel error -y -i $sourcePath -map 0:a:0 -vn -ac 1 -ar 16000 -c:a flac -compression_level 5 -f segment -segment_time 180 -reset_timestamps 1 $pattern 2>&1 | ForEach-Object { }
+        if ($LASTEXITCODE -ne 0) { throw 'FFmpeg could not extract the source audio. Make sure the video contains an audio track.' }
+        $chunks = @(Get-ChildItem -LiteralPath $jobDir -Filter 'audio-*.flac' -File | Sort-Object Name)
+        if ($chunks.Count -lt 1) { throw 'No audio chunks were created from this video.' }
+        if ($chunks.Count -gt 360) { throw 'This source is too long for one transcription job. Split it into shorter videos.' }
+
+        $null = Invoke-ViceClipsApi -Method 'POST' -Path ('/api/worker/transcriptions/' + $jobId + '/progress') -Body @{
+            duration = $duration
+            chunkCount = $chunks.Count
+            message = 'Audio extracted. Starting timestamped speech recognition.'
+        }
+        $index = 0
+        foreach ($chunk in $chunks) {
+            $offset = [Math]::Min($duration, $index * 180)
+            $chunkHeaders = @{
+                Authorization = 'Bearer ' + $script:WorkerToken
+                'X-ViceClips-Chunk-Index' = [string]$index
+                'X-ViceClips-Chunk-Offset-Seconds' = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.###}', $offset)
+            }
+            Write-Status ('Transcribing audio segment ' + ($index + 1) + ' of ' + $chunks.Count + '.')
+            $chunkUri = $script:ServerUrl.TrimEnd('/') + '/api/worker/transcriptions/' + $jobId + '/chunks'
+            $result = Invoke-WebRequest -UseBasicParsing -Uri $chunkUri -Method Post -Headers $chunkHeaders -ContentType 'application/octet-stream' -InFile $chunk.FullName -TimeoutSec 240
+            $response = $result.Content | ConvertFrom-Json
+            if (-not $response.ok) { throw 'The speech service rejected audio segment ' + ($index + 1) + '.' }
+            $index++
+        }
+        $completed = Invoke-ViceClipsApi -Method 'POST' -Path ('/api/worker/transcriptions/' + $jobId + '/complete')
+        Write-Status ('Speech transcription complete. Timestamped words: ' + [string]$completed.words)
+    } catch {
+        $message = $_.Exception.Message
+        Write-Status ('Speech transcription failed: ' + $message)
+        try {
+            $null = Invoke-ViceClipsApi -Method 'POST' -Path ('/api/worker/transcriptions/' + $jobId + '/fail') -Body @{ error = $message }
+        } catch { Write-Status 'Could not report the transcription failure.' }
+    } finally {
+        Remove-Item -LiteralPath $jobDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
 function Send-WorkerTaskProgress {
     param(
         [Parameter(Mandatory=$true)][string]$Path,
@@ -400,6 +457,15 @@ function Invoke-ClipJob($Job) {
         $sourceUri = $script:ServerUrl.TrimEnd('/') + '/api/worker/clips/' + $jobId + '/source'
         Invoke-WebRequest -UseBasicParsing -Uri $sourceUri -Method Get -Headers $headers -OutFile $sourcePath -TimeoutSec 1800
 
+        $captionPath = Join-Path $jobDir 'captions.ass'
+        if (-not [string]::IsNullOrWhiteSpace([string]$Job.transcriptionId)) {
+            $captionUri = $script:ServerUrl.TrimEnd('/') + '/api/worker/clips/' + $jobId + '/captions'
+            Invoke-WebRequest -UseBasicParsing -Uri $captionUri -Method Get -Headers $headers -OutFile $captionPath -TimeoutSec 120
+            if (-not (Test-Path -LiteralPath $captionPath) -or (Get-Item -LiteralPath $captionPath).Length -lt 100) {
+                throw 'ViceClips did not return a valid caption track.'
+            }
+        }
+
         $size = switch ([string]$Job.aspectRatio) {
             '1:1'  { @(1080,1080) }
             '16:9' { @(1920,1080) }
@@ -411,6 +477,11 @@ function Invoke-ClipJob($Job) {
             $videoFilter = "scale=\${width}:\${height}:force_original_aspect_ratio=decrease,pad=\${width}:\${height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1"
         } else {
             $videoFilter = "scale=\${width}:\${height}:force_original_aspect_ratio=increase,crop=\${width}:\${height},setsar=1"
+        }
+
+        if (-not [string]::IsNullOrWhiteSpace([string]$Job.transcriptionId)) {
+            $safeAss = ConvertTo-FfmpegFilterPath $captionPath
+            $videoFilter += ",subtitles='$safeAss'"
         }
 
         $overlayText = [string]$Job.overlayText
@@ -505,6 +576,7 @@ try {
             if ($next.job) {
                 switch ([string]$next.job.jobType) {
                     'analysis' { Invoke-HighlightScan $next.job }
+                    'transcription' { Invoke-Transcription $next.job }
                     'clip' { Invoke-ClipJob $next.job }
                     default { Invoke-DownloadJob $next.job }
                 }
