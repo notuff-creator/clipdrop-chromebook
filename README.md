@@ -143,28 +143,48 @@ The AI highlight model currently analyzes transcript context. It does not yet in
 
 After deploying a version that changes `public/Start-ViceClips-Worker.ps1`, download the updated Windows helper from the owner setup panel and run it once on the same Windows account. The installed Scheduled Task runs a copy under the user's AppData folder; updating the website alone does not replace that already-installed script. The existing DPAPI worker token should be reused when the helper is pointed at the same ViceClips backend.
 
-## SaaS database foundation
+## Customer accounts and workspaces
 
-`database/schema.sql` defines PostgreSQL tables for users, workspaces, membership roles, sessions, projects, assets, jobs, brand kits, subscriptions, credit balances and ledger entries, OAuth connections, scheduled posts and audit events.
+When `DATABASE_URL` is configured, ViceClips enables email/password registration and sign-in backed by PostgreSQL. New accounts receive their own workspace, workspace membership, a signed database-backed session and **100 trial credits**. Account requests check the session against the workspace membership and media/job records carry a workspace ID. The original owner/customer access-code route remains available for the private owner workspace and legacy testing.
 
-This is the schema foundation, not a completed account/billing rollout. The current Express app still uses invite-code sessions, in-memory job maps and temporary media storage. The schema is not yet connected to the request handlers. Real customer accounts, tenant isolation, persistent job recovery, permanent object storage, Stripe checkout/webhooks and social OAuth publishing must be integrated and tested before taking public subscriptions.
+The schema in `database/schema.sql` includes users, workspaces, roles, sessions, projects, media assets, jobs, brand kits, subscriptions, credit balances and ledger entries, social connections, planned posts and billing events.
 
-The Content Calendar is a browser-local checklist, not an automatic publisher. Direct publishing and analytics require separate approved OAuth applications, platform review/permissions and encrypted token storage.
+**Important:** accounts and workspace checks are now connected, but the media/job maps and the files themselves are still held in memory and temporary server storage. A restart can lose active jobs and temporary uploads/exports. This is not yet durable cloud project storage or a complete production SaaS deployment.
 
-## Limitations
+## Billing and credit configuration
 
-- Semantic AI highlight selection is transcript-based; full multimodal video understanding, automatic gameplay-event verification and speaker identity tracking are not implemented.
+Billing is implemented behind customer accounts and requires PostgreSQL plus a Stripe account. Configure these environment variables on the private backend/control plane:
+
+- `DATABASE_URL`: managed PostgreSQL connection string.
+- `STRIPE_SECRET_KEY`: Stripe secret API key.
+- `STRIPE_WEBHOOK_SECRET`: endpoint signing secret for the webhook.
+- `VICECLIPS_STRIPE_PRICE_CREATOR`, `VICECLIPS_STRIPE_PRICE_PRO`, `VICECLIPS_STRIPE_PRICE_STUDIO`: Stripe recurring Price IDs. Create the actual prices in Stripe and select CAD as the currency.
+- `VICECLIPS_APP_URL`: public customer app origin, for example the Railway customer app HTTPS origin.
+- `VICECLIPS_GROQ_API_KEY`: Groq key for AI services described above.
+
+Register a Stripe webhook to `/api/billing/webhook` and enable `checkout.session.completed`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, and `invoice.payment_failed`. Stripe signature verification and duplicate-event handling are built into the webhook handler. The Billing & Credits page uses Stripe Checkout and the Stripe Billing Portal; ViceClips does not collect or store payment card details.
+
+Credit charges currently start at: transcription 10 credits; transcript-based AI highlight analysis 3; clip rendering 2 plus captions 2, AI Reframe 3, B-roll 1 and a voiceover mix 1 when selected; social copy 1; voice generation 4 per audio segment plus 2 for translation. These are initial product metering values and should be calibrated using measured processing cost before public launch. Failed transcription, highlight and clip-render jobs refund their reserved credits. Legacy owner/invite access remains unmetered.
+
+The configured monthly plan allowances are Creator 1,200 credits, Pro 3,600 credits and Studio 10,000 credits. The actual CAD price is whatever recurring price you configure in Stripe; the repository does not invent a price or price ID.
+
+## Publishing limitations
+
+The Content Calendar is a browser-local planner, not an automatic publisher. Social Studio can use AI to write platform-specific titles, captions, hashtags and hook variations, but social OAuth, direct publishing and platform analytics still require separate approved developer apps, platform permissions/review and encrypted OAuth token storage.
+
+## Remaining product gaps
+
+- Semantic highlight selection is transcript-based. Full video/audio multimodal understanding, automatic gameplay-event verification and speaker identity tracking are not yet implemented.
 - AI Reframe uses a few sampled frames; it is not continuous face/object tracking.
-- Customer-provided B-roll picture-in-picture is supported; licensed stock-footage search and AI-generated B-roll are not implemented.
-- Voiceovers can be generated as separate English or Saudi Arabic WAV segments; the editor does not yet mix those generated segments into the final clip audio track.
-- The Content Calendar is local planning only. Social OAuth, automatic publishing and platform analytics are not implemented.
-- A full multi-track timeline editor with draggable video, B-roll, music, voiceover and caption layers is still future work.
-- Jobs, queue state, source files and finished clips remain in temporary server storage and in-memory maps. They are not durable across a backend restart; this is not yet production-ready multi-tenant SaaS storage.
-- The current access-code workspace is shared. It is not yet separate customer accounts with tenant isolation, billing, metered credits or per-user quotas.
+- Customer-provided B-roll picture-in-picture is supported; stock-footage search and AI-generated B-roll are not implemented.
+- Generated English/Saudi Arabic voiceovers can be mixed into final clip audio. Full multilingual dubbing aligned to each original speaker and an advanced multitrack editor remain future work.
+- The Content Calendar is local-only. Social account connections, automatic publishing and performance analytics remain future work.
+- Jobs, queue state and media files are not durable across service restarts. Add persistent job recovery and object storage before public paid launch.
+- Email verification, password reset, team invitations and full member-management UI are not yet implemented.
 - The owner Windows PC must remain powered on, signed in and connected to the internet. Only one worker processes its tasks at a time.
-- Some public URLs can fail because a platform changes its extractor or requires sign-in, cookies, DRM, a subscription, or blocks the worker's network. The app does not bypass DRM or platform access controls.
+- Some URLs can fail because a platform changes its extractor, requires sign-in/DRM/subscription, or blocks the worker network. ViceClips does not bypass DRM or platform access controls.
 - Use only videos you own or are authorized to download, analyze, edit and publish. A rights checkbox or creator credit does not create permission.
-- The Render Blueprint uses a low-cost test configuration. Upgrade and load-test hosting, storage and worker capacity before charging customers.
+- Upgrade and load-test hosting, database and media storage before charging customers.
 
 ## Current customer workflow
 
