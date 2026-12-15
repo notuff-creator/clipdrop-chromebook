@@ -839,7 +839,7 @@ body{
     </div>
     <div id="accountAccessPanel" hidden>
       <div class="field"><label for="accountEmail">EMAIL</label><input class="input" id="accountEmail" type="email" autocomplete="email" maxlength="254" placeholder="you@example.com"></div>
-      <div class="field" id="accountNameField" hidden><label for="accountDisplayName">YOUR NAME</label><input class="input" id="accountDisplayName" type="text" autocomplete="name" maxlength="60" placeholder="Creator name"></div>
+      <div class="field" id="accountNameField"><label for="accountDisplayName">YOUR NAME</label><input class="input" id="accountDisplayName" type="text" autocomplete="name" maxlength="60" placeholder="Creator name"></div>
       <div class="field"><label for="accountPassword">PASSWORD</label><input class="input" id="accountPassword" type="password" autocomplete="current-password" minlength="12" maxlength="128" placeholder="At least 12 characters"></div>
       <label class="check"><input type="checkbox" id="rememberAccount" checked><span>Remember this device for 30 days</span></label>
       <div class="vc-auth-actions"><button class="btn" id="accountSignIn" type="button">Sign in</button><button class="btn secondary" id="accountCreate" type="button">Create account</button></div>
@@ -967,7 +967,6 @@ function showAccountAccess(show) {
  $('accessCode').required=!show;
  $('accountEmail').required=!!show;
  $('accountPassword').required=!!show;
- $('accountMessageMode').textContent='';
  $('accessMessage').textContent=show?'Sign in with your email, or create a new creator account.':'Owner code opens the private dashboard. Customer code opens the public app.';
 }
 $('accessForm').addEventListener('submit',async event=>{
