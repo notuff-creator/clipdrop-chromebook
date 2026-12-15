@@ -206,6 +206,7 @@
     const sourceId=$('vcAiSource').value;
     refreshBrollSources();
     activeTranscript=null;activeTranscriptionId='';activeAnalysisId='';lastSuggestions=[];
+    updateTimeline();
     $('vcAiGenerateDub').disabled=true;
     $('vcAiDubStatus').textContent='Generate a transcript first.';
     $('vcAiDubProgress').style.width='0%';
