@@ -73,8 +73,10 @@
           '<div class="vc-field"><label for="vcAiStart">START TIME (SECONDS)</label><input id="vcAiStart" type="number" min="0" step="0.1" placeholder="0"></div>'+
           '<div class="vc-field"><label for="vcAiEnd">END TIME (SECONDS)</label><input id="vcAiEnd" type="number" min="1" step="0.1" placeholder="30"></div>'+
           '<div class="vc-field vc-ai-focus-field"><label for="vcAiFocus">MANUAL HORIZONTAL FOCUS <output id="vcAiFocusValue">50%</output></label><input id="vcAiFocus" type="range" min="0" max="100" step="1" value="50"></div>'+
+          '<div class="vc-field vc-ai-thumbnail-field"><label for="vcAiThumbnailTitle">THUMBNAIL TITLE</label><input id="vcAiThumbnailTitle" maxlength="80" placeholder="Add a short title to your cover image"></div>'+
         '</div>'+
         '<label class="vc-check vc-ai-reframe-toggle"><input id="vcAiSmartReframe" type="checkbox"><span><b>AI Reframe · follow the main subject</b><small>Analyzes three sampled frames and smoothly adjusts the crop. Uses vision AI; manual focus remains the fallback.</small></span></label>'+
+        '<label class="vc-check vc-ai-enhance-toggle"><input id="vcAiEnhanceSpeech" type="checkbox" checked><span><b>Enhance speech · reduce noise and normalize loudness</b><small>Applies speech-oriented filtering on your Windows PC before export.</small></span></label>'+
         '<div class="vc-ai-broll-panel"><div class="vc-ai-cardhead"><div><h3>B-roll insert · optional</h3><p>Choose another imported video to show as a small picture-in-picture overlay during this clip.</p></div><span class="vc-extra-tag">YOUR MEDIA</span></div>'+
           '<div class="vc-ai-settings vc-ai-broll-settings"><div class="vc-field"><label for="vcAiBrollSource">B-ROLL VIDEO</label><select id="vcAiBrollSource"><option value="">No B-roll</option></select></div>'+
           '<div class="vc-field"><label for="vcAiBrollSourceStart">SOURCE START (SECONDS)</label><input id="vcAiBrollSourceStart" type="number" min="0" step="0.1" value="0"></div>'+
@@ -281,9 +283,9 @@
       const save=document.createElement('button');save.type='button';save.className='vc-action secondary';save.textContent='Save moment';
       save.addEventListener('click',()=>saveMoment(item));
       const edit=document.createElement('button');edit.type='button';edit.className='vc-action secondary';edit.textContent='Use time range';
-      edit.addEventListener('click',()=>{ $('vcAiStart').value=Number(item.start).toFixed(1);$('vcAiEnd').value=Number(item.end).toFixed(1);setRenderStatus('Selected '+(item.title||'highlight')+'. Ready to render with captions.');$('vcAiRender').disabled=false;});
+      edit.addEventListener('click',()=>{ $('vcAiStart').value=Number(item.start).toFixed(1);$('vcAiEnd').value=Number(item.end).toFixed(1);$('vcAiThumbnailTitle').value=item.title||'';setRenderStatus('Selected '+(item.title||'highlight')+'. Ready to render with captions.');$('vcAiRender').disabled=false;});
       const render=document.createElement('button');render.type='button';render.className='vc-action';render.textContent='Render with captions';
-      render.addEventListener('click',()=>{ $('vcAiStart').value=Number(item.start).toFixed(1);$('vcAiEnd').value=Number(item.end).toFixed(1);renderSelected();});
+      render.addEventListener('click',()=>{ $('vcAiStart').value=Number(item.start).toFixed(1);$('vcAiEnd').value=Number(item.end).toFixed(1);$('vcAiThumbnailTitle').value=item.title||'';renderSelected();});
       buttons.append(save,edit,render);card.append(top,reason,buttons);root.appendChild(card);
     });
   }
@@ -304,7 +306,7 @@
     try {
       const response=await api('/api/clip','POST',{
         sourceId,start,end,aspectRatio:$('vcAiRenderRatio').value,layout:'fill',
-        audioEnhance:true,focalX:Number($('vcAiFocus').value),smartReframe:$('vcAiSmartReframe').checked,
+        audioEnhance:$('vcAiEnhanceSpeech').checked,focalX:Number($('vcAiFocus').value),smartReframe:$('vcAiSmartReframe').checked,thumbnailText:$('vcAiThumbnailTitle').value.trim(),
         brollSourceId:$('vcAiBrollSource').value||'',brollSourceStart:Number($('vcAiBrollSourceStart').value)||0,
         brollAt:Number($('vcAiBrollAt').value)||0,brollDuration:Number($('vcAiBrollDuration').value)||6,
         voiceoverAssetId:$('vcAiVoiceTrack').value||'',voiceoverAt:Number($('vcAiVoiceAt').value)||0,voiceoverVolume:Number($('vcAiVoiceVolume').value)||1,
@@ -341,7 +343,14 @@
     video.src=preview.url;
     const download=document.createElement('button');download.type='button';download.className='vc-action';download.textContent='Download MP4';
     download.addEventListener('click',async()=>{try{const t=await api('/api/clip/'+encodeURIComponent(clipId)+'/file-ticket','POST');const a=document.createElement('a');a.href=t.url;a.download=filename;document.body.appendChild(a);a.click();a.remove();}catch(e){notify(e.message||'Download failed.');}});
-    actions.append(download);root.append(video,actions);video.load();
+    actions.append(download);
+    try {
+      const thumbnail=await api('/api/clip/'+encodeURIComponent(clipId)+'/thumbnail-ticket','POST');
+      const cover=document.createElement('img');cover.className='vc-ai-thumbnail';cover.src=thumbnail.url;cover.alt='Generated thumbnail for '+filename;cover.loading='lazy';
+      const coverDownload=document.createElement('a');coverDownload.className='vc-action secondary';coverDownload.href=thumbnail.url;coverDownload.download=filename.replace(/\.mp4$/i,'-thumbnail.jpg');coverDownload.textContent='Download thumbnail';
+      actions.append(coverDownload);root.append(cover);
+    } catch {}
+    root.append(video,actions);video.load();
   }
 
   async function copyTranscript() {
