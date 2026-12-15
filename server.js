@@ -657,6 +657,11 @@ app.get('/api/worker/next', windowsWorkerApi, (req, res) => {
       audioEnhance: clip.audioEnhance,
       focalX: Number.isFinite(clip.focalX) ? clip.focalX : 50,
       smartReframe: clip.smartReframe === true,
+      brollSourceId: clip.brollSourceId || '',
+      brollSourceFilename: clip.brollSourceId ? (jobs.get(clip.brollSourceId)?.filename || 'broll.mp4') : '',
+      brollSourceStart: Number(clip.brollSourceStart) || 0,
+      brollAt: Number(clip.brollAt) || 0,
+      brollDuration: Number(clip.brollDuration) || 0,
       transcriptionId: clip.transcriptionId || '',
       captionStyle: clip.captionStyle || 'karaoke'
     } });
@@ -939,6 +944,17 @@ app.get('/api/worker/clips/:id/captions', windowsWorkerApi, (req, res) => {
     clipEnd: clip.end,
     style: clip.captionStyle
   }));
+});
+
+
+app.get('/api/worker/clips/:id/broll-source', windowsWorkerApi, (req, res) => {
+  const clip = clips.get(req.params.id);
+  const source = clip && clip.brollSourceId ? jobs.get(clip.brollSourceId) : null;
+  if (!clip || clip.status !== 'processing' || clip.assignedWorkerId !== req.worker.id ||
+      !source || source.status !== 'completed' || !source.filePath || source.audioOnly) {
+    return res.status(404).json({ error: 'The B-roll video for this render is no longer available.' });
+  }
+  sendInlineMedia(res, source.filePath);
 });
 
 app.get('/api/worker/clips/:id/source', windowsWorkerApi, (req, res) => {
@@ -1648,6 +1664,25 @@ app.post('/api/clip', privateApi, async (req, res) => {
     if (!Number.isFinite(focalX) || focalX < 0 || focalX > 100) throw new Error('Focus position must be between 0 and 100.');
     const smartReframe = req.body.smartReframe === true;
     if (smartReframe && !groqApiKey()) throw new Error('AI Reframe needs VICECLIPS_GROQ_API_KEY configured by the owner.');
+    const brollSourceId = String(req.body.brollSourceId || '');
+    let brollSourceStart = 0;
+    let brollAt = 0;
+    let brollDuration = 0;
+    if (brollSourceId) {
+      const brollSource = jobs.get(brollSourceId);
+      if (!brollSource || brollSource.status !== 'completed' || !brollSource.filePath || brollSource.audioOnly) {
+        throw new Error('Choose a completed video source for B-roll.');
+      }
+      if (brollSourceId === sourceId) throw new Error('Choose a different video for B-roll.');
+      brollSourceStart = Number(req.body.brollSourceStart || 0);
+      brollAt = Number(req.body.brollAt || 0);
+      brollDuration = Number(req.body.brollDuration || 6);
+      if (!Number.isFinite(brollSourceStart) || brollSourceStart < 0) throw new Error('B-roll source start must be 0 seconds or greater.');
+      if (!Number.isFinite(brollAt) || brollAt < 0 || brollAt >= duration) throw new Error('B-roll must start inside the clip.');
+      if (!Number.isFinite(brollDuration) || brollDuration < 1 || brollDuration > 30 || brollAt + brollDuration > duration) {
+        throw new Error('B-roll must last 1 to 30 seconds and finish before the clip ends.');
+      }
+    }
     const transcriptionId = String(req.body.transcriptionId || '');
     const captionStyle = String(req.body.captionStyle || 'karaoke').toLowerCase();
     if (!['karaoke', 'bold', 'clean'].includes(captionStyle)) throw new Error('Choose a supported caption style.');
@@ -1662,7 +1697,7 @@ app.post('/api/clip', privateApi, async (req, res) => {
     await fsp.mkdir(dir, { recursive: true });
     const clip = {
       id, dir, sourceId, start, end, duration, aspectRatio, layout,
-      overlayText, overlayColor, audioEnhance, focalX, smartReframe, transcriptionId, captionStyle,
+      overlayText, overlayColor, audioEnhance, focalX, smartReframe, brollSourceId, brollSourceStart, brollAt, brollDuration, transcriptionId, captionStyle,
       status: 'queued', progress: 0,
       message: onlineWindowsWorkers().length
         ? 'Queued for local Windows rendering'
