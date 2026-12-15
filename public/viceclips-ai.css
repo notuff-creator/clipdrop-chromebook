@@ -79,3 +79,33 @@
 .vc-ai-brand-overlay input{width:100%;border:1px solid #ffffff18;border-radius:10px;padding:10px 11px;background:#0e1118;color:#f3f5f8;font:inherit;font-size:11px}
 .vc-ai-brand-color input[type=color]{width:100%;height:38px;border:1px solid #ffffff18;border-radius:10px;padding:4px;background:#0e1118}
 :root[data-theme="light"] .vc-ai-brand-overlay input,:root[data-theme="light"] .vc-ai-brand-color input[type=color]{background:#f8fafc;color:#263448;border-color:#d4dce6}
+
+
+.vc-ai-timeline{margin-top:14px;padding:14px;border:1px solid #ffffff16;border-radius:13px;background:#ffffff04}
+.vc-ai-timeline .vc-ai-cardhead{margin-bottom:10px}
+.vc-ai-timeline .vc-ai-cardhead h3{font-size:11px;margin:0 0 4px}
+.vc-ai-timeline .vc-ai-cardhead p{font-size:9px;margin:0}
+.vc-ai-timeline-ruler{display:grid;grid-template-columns:repeat(4,1fr);padding:0 8px 7px 82px;color:#8f99a8;font-size:8px}
+.vc-ai-timeline-ruler span:nth-child(2),.vc-ai-timeline-ruler span:nth-child(3){text-align:center}
+.vc-ai-timeline-ruler span:last-child{text-align:right}
+.vc-ai-track-row{display:grid;grid-template-columns:70px minmax(0,1fr);gap:10px;align-items:center;margin:7px 0}
+.vc-ai-track-row>label{font-size:8px;font-weight:850;letter-spacing:.7px;color:#aeb8c7}
+.vc-ai-track-lane{position:relative;height:25px;overflow:hidden;border:1px solid #ffffff12;border-radius:7px;background:repeating-linear-gradient(90deg,#ffffff05 0,#ffffff05 calc(25% - 1px),#ffffff12 calc(25% - 1px),#ffffff12 25%)}
+.vc-ai-track-lane i{position:absolute;top:4px;bottom:4px;left:0;width:0;border-radius:4px;min-width:0}
+.vc-ai-track-lane i.source{background:linear-gradient(90deg,#8e9cb4,#c1cad9)}
+.vc-ai-track-lane i.captions{background:linear-gradient(90deg,#7189a5,#9eb1c9)}
+.vc-ai-track-lane i.broll{background:linear-gradient(90deg,#9b86b8,#c4a8df)}
+.vc-ai-track-lane i.voice{background:linear-gradient(90deg,#6ca58d,#9acbb1)}
+.vc-ai-timeline-controls{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:14px}
+.vc-ai-timeline-controls>div{min-width:0;display:grid;gap:4px}
+.vc-ai-timeline-controls label{display:flex;justify-content:space-between;gap:6px;font-size:8px;font-weight:800;letter-spacing:.6px;color:#b7c0ce}
+.vc-ai-timeline-controls output{color:#edf1f7;white-space:nowrap}
+.vc-ai-timeline-controls input[type=range]{width:100%;min-width:0;accent-color:#dce2ed;cursor:pointer}
+.vc-ai-timeline-note{font-size:9px;color:#8f9aaa;line-height:1.5;margin:9px 0 0}
+:root[data-theme="light"] .vc-ai-timeline{background:#f8fafc;border-color:#e0e5ec}
+:root[data-theme="light"] .vc-ai-track-row>label,:root[data-theme="light"] .vc-ai-timeline-controls label{color:#526177}
+:root[data-theme="light"] .vc-ai-timeline-controls output{color:#2d3d52}
+:root[data-theme="light"] .vc-ai-timeline-note{color:#718095}
+:root[data-theme="light"] .vc-ai-track-lane{background:repeating-linear-gradient(90deg,#edf1f6 0,#edf1f6 calc(25% - 1px),#dce3ec calc(25% - 1px),#dce3ec 25%);border-color:#dce3ec}
+@media(max-width:700px){.vc-ai-timeline-controls{grid-template-columns:1fr 1fr}.vc-ai-timeline-ruler{padding-left:68px}.vc-ai-track-row{grid-template-columns:58px minmax(0,1fr);gap:8px}}
+@media(max-width:440px){.vc-ai-timeline-controls{grid-template-columns:1fr}.vc-ai-timeline{padding:10px}}
