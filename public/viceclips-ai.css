@@ -171,3 +171,28 @@
 .vc-ai-thumbnail-time input,.vc-ai-thumbnail-style select{width:100%;min-width:0}
 .vc-ai-thumbnail-color input[type=color]{width:100%;height:38px;padding:3px;border:1px solid #ffffff18;border-radius:10px;background:#0e1118}
 :root[data-theme="light"] .vc-ai-thumbnail-color input[type=color]{background:#f8fafc;border-color:#d4dce6}
+
+
+.vc-ai-timeline{margin-top:12px;padding:14px;border:1px solid #ffffff16;border-radius:13px;background:#ffffff04}
+.vc-ai-timeline .vc-ai-cardhead{margin-bottom:12px}
+.vc-ai-timeline .vc-ai-cardhead h3{font-size:11px;margin:0 0 4px}
+.vc-ai-timeline .vc-ai-cardhead p{font-size:9px;margin:0;color:#9fa8b7}
+.vc-ai-timeline-ruler{display:flex;justify-content:space-between;margin:0 0 8px 102px;color:#8f99a8;font-size:8px;font-variant-numeric:tabular-nums}
+.vc-ai-track{display:grid;grid-template-columns:92px minmax(0,1fr);gap:10px;align-items:center;margin:8px 0}
+.vc-ai-track-label{font-size:8px;font-weight:850;letter-spacing:.8px;color:#aeb7c5}
+.vc-ai-track-lane{position:relative;height:25px;overflow:hidden;border:1px solid #ffffff12;border-radius:7px;background:repeating-linear-gradient(90deg,#ffffff08 0,#ffffff08 1px,transparent 1px,transparent 10%)}
+.vc-ai-track-segment{position:absolute;top:3px;height:17px;display:flex;align-items:center;overflow:hidden;padding:0 7px;border-radius:5px;white-space:nowrap;text-overflow:ellipsis;font-size:8px;font-weight:750;box-sizing:border-box}
+.vc-ai-track-segment.main{left:0;width:100%;background:#64748b99;color:#f5f7fa}
+.vc-ai-track-segment.captions{background:#bb9b4b;color:#17130a}
+.vc-ai-track-segment.broll{background:#477f9d;color:#f1f7fa}
+.vc-ai-track-segment.voice{background:#557d62;color:#f0f8f1}
+.vc-ai-track-empty{position:absolute;left:8px;top:6px;color:#788394;font-size:8px}
+.vc-ai-timeline-playhead{display:grid;grid-template-columns:minmax(0,1fr) 54px;gap:12px;align-items:center;margin:12px 0 0 102px}
+.vc-ai-timeline-playhead input{width:100%;accent-color:#e2e6ee}
+.vc-ai-timeline-playhead span{font-variant-numeric:tabular-nums;font-size:9px;color:#dce1e9;text-align:right}
+:root[data-theme="light"] .vc-ai-timeline{background:#f8fafc;border-color:#e0e5ec}
+:root[data-theme="light"] .vc-ai-timeline .vc-ai-cardhead p{color:#718095}
+:root[data-theme="light"] .vc-ai-track-label{color:#526177}
+:root[data-theme="light"] .vc-ai-track-lane{border-color:#dce3eb;background:repeating-linear-gradient(90deg,#cfd7e208 0,#cfd7e208 1px,transparent 1px,transparent 10%)}
+:root[data-theme="light"] .vc-ai-timeline-playhead span{color:#40536c}
+@media(max-width:560px){.vc-ai-timeline-ruler,.vc-ai-timeline-playhead{margin-left:74px}.vc-ai-track{grid-template-columns:64px minmax(0,1fr);gap:8px}}
