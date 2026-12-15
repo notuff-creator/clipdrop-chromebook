@@ -424,14 +424,30 @@ function prune() {
   for (const [id, task] of highlightJobs) {
     if (now - task.createdAt > TTL_MS && task.status !== 'processing') highlightJobs.delete(id);
   }
+  for (const [id, task] of transcriptionJobs) {
+    if (now - task.createdAt > TTL_MS && task.status !== 'processing') {
+      if (task.status === 'queued') refundTaskCredits(task,'Refund transcription that expired in the queue').catch(()=>{});
+      transcriptionJobs.delete(id);
+    }
+  }
+  for (const [id, task] of aiHighlightJobs) {
+    if (now - task.createdAt > TTL_MS && task.status !== 'processing') {
+      if (task.status === 'processing' || task.status === 'queued') refundTaskCredits(task,'Refund expired AI highlight analysis').catch(()=>{});
+      aiHighlightJobs.delete(id);
+    }
+  }
   for (const [id, c] of clips) {
     if (now - c.createdAt > TTL_MS && c.status !== 'processing') {
+      if (c.status === 'queued') refundTaskCredits(c,'Refund clip render that expired in the queue').catch(()=>{});
       if (c.dir) fsp.rm(c.dir, { recursive: true, force: true }).catch(() => {});
       clips.delete(id);
     }
   }
   for (const [id, asset] of voiceoverAssets) {
-    if (now - asset.createdAt > TTL_MS) {
+    const inUse = [...clips.values()].some(clip =>
+      clip.voiceoverAssetId === id && ['queued','processing'].includes(clip.status)
+    );
+    if (!inUse && now - asset.createdAt > TTL_MS) {
       if (asset.dir) fsp.rm(asset.dir, { recursive: true, force: true }).catch(() => {});
       voiceoverAssets.delete(id);
     }
