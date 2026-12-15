@@ -779,7 +779,7 @@ test('finished clips can export a workspace-scoped FCPXML timeline', async () =>
     assert.ok((response.headers.get('content-type') || '').includes('application/xml'));
     const xml=await response.text();
     assert.match(xml,/<fcpxml version="1.10">/);
-    assert.match(xml,/main &amp; source\\.mp4/);
+    assert.ok(xml.includes('main &amp; source.mp4'));
     assert.match(xml,/lane="1"/);
     assert.match(xml,/lane="-1"/);
   } finally {
