@@ -1466,6 +1466,45 @@ app.post('/api/worker/clips/:id/fail', windowsWorkerApi, (req, res) => {
   res.json({ ok: true });
 });
 
+app.put('/api/worker/clips/:id/thumbnail', windowsWorkerApi, async (req, res) => {
+  const clip = clips.get(req.params.id);
+  if (!clip || !['processing','completed'].includes(clip.status) || clip.assignedWorkerId !== req.worker.id) {
+    return res.status(404).json({ error: 'That clip is no longer assigned to this Windows host.' });
+  }
+  const expectedBytes = Number(req.get('Content-Length'));
+  if (!Number.isSafeInteger(expectedBytes) || expectedBytes < 128 || expectedBytes > 8 * 1024 * 1024) {
+    return res.status(413).json({ error: 'A thumbnail must be between 128 bytes and 8 MB.' });
+  }
+  const type = String(req.get('Content-Type') || '').toLowerCase().split(';')[0].trim();
+  if (type !== 'image/jpeg') return res.status(415).json({ error: 'Thumbnails must be JPEG images.' });
+  const target = path.join(clip.dir, 'thumbnail.jpg');
+  const temporary = target + '.' + crypto.randomUUID() + '.part';
+  let received = 0;
+  const limiter = new Transform({
+    transform(chunk, _encoding, callback) {
+      received += chunk.length;
+      if (received > expectedBytes || received > 8 * 1024 * 1024) return callback(new Error('Thumbnail upload exceeded its declared size.'));
+      callback(null, chunk);
+    }
+  });
+  try {
+    await pipeline(req, limiter, fs.createWriteStream(temporary, { flags: 'wx' }));
+    if (received !== expectedBytes) throw new Error('Thumbnail size did not match its Content-Length.');
+    const bytes = await fsp.readFile(temporary);
+    if (bytes.length < 128 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) {
+      throw new Error('The Windows host did not return a valid JPEG thumbnail.');
+    }
+    await fsp.rename(temporary, target);
+    clip.thumbnailPath = target;
+    clip.thumbnailBytes = received;
+    clip.thumbnailCreatedAt = Date.now();
+    res.json({ ok: true, bytes: received });
+  } catch (error) {
+    await fsp.rm(temporary, { force: true }).catch(() => {});
+    res.status(400).json({ error: error.message || 'Thumbnail upload failed.' });
+  }
+});
+
 app.put('/api/worker/clips/:id/file', windowsWorkerApi, async (req, res) => {
   const clip = clips.get(req.params.id);
   if (!clip || clip.status !== 'processing' || clip.assignedWorkerId !== req.worker.id) {
@@ -2303,8 +2342,31 @@ app.post('/api/clip', privateApi, async (req, res) => {
 app.get('/api/clip/:id',privateApi,(req,res) => {
   const c = getWorkspaceRecord(req, clips, req.params.id);
   if (!c) return res.status(404).json({error:'Clip job not found or expired.'});
-  res.json({id:c.id,status:c.status,progress:c.progress,message:c.message,error:c.error || null,filename:c.filename,aspectRatio:c.aspectRatio || '9:16',captionsEnabled:!!c.transcriptionId});
+  res.json({id:c.id,status:c.status,progress:c.progress,message:c.message,error:c.error || null,filename:c.filename,aspectRatio:c.aspectRatio || '9:16',captionsEnabled:!!c.transcriptionId,thumbnailReady:!!c.thumbnailPath});
 });
+
+app.post('/api/clip/:id/thumbnail-ticket',privateApi,(req,res) => {
+  const clip = getWorkspaceRecord(req, clips, req.params.id);
+  if (!clip || clip.status !== 'completed' || !clip.thumbnailPath || !fs.existsSync(clip.thumbnailPath)) {
+    return res.status(404).json({ error: 'A generated thumbnail is not available for this clip.' });
+  }
+  const ticket = crypto.randomBytes(32).toString('hex');
+  downloadTickets.set(ticket,{kind:'clip-thumbnail',id:clip.id,workspaceId:req.workspaceId || 'legacy-shared',expiresAt:Date.now()+5*60*1000});
+  res.json({url:'/api/clip/'+encodeURIComponent(clip.id)+'/thumbnail?ticket='+ticket});
+});
+app.get('/api/clip/:id/thumbnail',(req,res) => {
+  const ticket = String(req.query.ticket || '');
+  const grant = downloadTickets.get(ticket);
+  if (!grant || grant.kind !== 'clip-thumbnail' || grant.id !== req.params.id || grant.expiresAt <= Date.now() || !grant.workspaceId || grant.workspaceId !== ((clips.get(req.params.id) || {}).workspaceId || 'legacy-shared')) {
+    return res.status(401).send('Thumbnail link is invalid or expired. Reopen the rendered clip in ViceClips.');
+  }
+  const clip = clips.get(req.params.id);
+  if (!clip || (clip.workspaceId || 'legacy-shared') !== grant.workspaceId || clip.status !== 'completed' || !clip.thumbnailPath || !fs.existsSync(clip.thumbnailPath)) {
+    return res.status(404).send('Thumbnail is not ready or has expired.');
+  }
+  res.type('image/jpeg').set('Cache-Control','private, max-age=60').sendFile(clip.thumbnailPath);
+});
+
 app.post('/api/clip/:id/file-ticket',privateApi,(req,res) => {
   const c = getWorkspaceRecord(req, clips, req.params.id);
   if (!c || c.status !== 'completed' || !c.filePath) return res.status(404).json({error:'Clip is not ready or has expired.'});
