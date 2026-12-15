@@ -586,6 +586,210 @@ app.get('/api/accounts/status', (_req, res) => {
   res.json({ enabled: !!getPool(), databaseConfigured: !!String(process.env.DATABASE_URL || '').trim() });
 });
 
+
+const BILLING_PLANS = {
+  creator: { priceEnv:'VICECLIPS_STRIPE_PRICE_CREATOR', monthlyCredits:1200, label:'Creator' },
+  pro: { priceEnv:'VICECLIPS_STRIPE_PRICE_PRO', monthlyCredits:3600, label:'Pro' },
+  studio: { priceEnv:'VICECLIPS_STRIPE_PRICE_STUDIO', monthlyCredits:10000, label:'Studio' }
+};
+
+function stripeConfigured() {
+  return !!(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_WEBHOOK_SECRET);
+}
+
+async function stripePost(endpoint, params) {
+  const secret = String(process.env.STRIPE_SECRET_KEY || '').trim();
+  if (!secret) throw new Error('Stripe billing is not configured. The owner must add STRIPE_SECRET_KEY.');
+  const body = new URLSearchParams();
+  for (const [key,value] of Object.entries(params)) {
+    if (value !== undefined && value !== null) body.set(key,String(value));
+  }
+  const response = await fetch('https://api.stripe.com/v1/' + endpoint, {
+    method:'POST',
+    headers:{ Authorization:'Bearer '+secret, 'Content-Type':'application/x-www-form-urlencoded' },
+    body,
+    signal:AbortSignal.timeout(30000)
+  });
+  const data = await response.json().catch(()=>({}));
+  if (!response.ok) throw new Error(data && data.error && data.error.message || 'Stripe request failed ('+response.status+').');
+  return data;
+}
+
+function verifyStripeWebhook(rawBody, signatureHeader, secret) {
+  if (!Buffer.isBuffer(rawBody) || !signatureHeader || !secret) return false;
+  const pieces = String(signatureHeader).split(',').map(x=>x.trim());
+  const timestamp = Number((pieces.find(x=>x.startsWith('t=')) || '').slice(2));
+  const signatures = pieces.filter(x=>x.startsWith('v1=')).map(x=>x.slice(3));
+  if (!Number.isFinite(timestamp) || Math.abs(Date.now()/1000 - timestamp) > 300 || !signatures.length) return false;
+  const signed = Buffer.concat([Buffer.from(String(timestamp)+'.','utf8'),rawBody]);
+  const expected = crypto.createHmac('sha256',secret).update(signed).digest();
+  return signatures.some(value=>{
+    if (!/^[a-f0-9]{64}$/i.test(value)) return false;
+    const supplied=Buffer.from(value,'hex');
+    return supplied.length===expected.length && crypto.timingSafeEqual(expected,supplied);
+  });
+}
+
+app.get('/api/billing/status', privateApi, async (req,res) => {
+  if (!req.userId || !req.workspaceId || req.workspaceId === 'legacy-shared') {
+    return res.json({ enabled:false, accountRequired:true, message:'Create or sign in to a customer account to manage a subscription.' });
+  }
+  const pool=getPool();
+  if (!pool) return res.status(503).json({error:'Billing needs PostgreSQL. Configure DATABASE_URL and redeploy.'});
+  try {
+    const result=await pool.query(
+      'SELECT s.plan_key,s.status,s.current_period_end,s.cancel_at_period_end,s.provider_customer_id FROM vc_subscriptions s WHERE s.workspace_id=$1 LIMIT 1',
+      [req.workspaceId]
+    );
+    const credits=await pool.query('SELECT balance FROM vc_credit_accounts WHERE workspace_id=$1',[req.workspaceId]);
+    const row=result.rows[0] || {};
+    const balance=credits.rows[0] ? Number(credits.rows[0].balance) : 0;
+    res.json({
+      enabled:true,
+      stripeConfigured:stripeConfigured(),
+      plan:row.plan_key || 'free',
+      status:row.status || 'inactive',
+      currentPeriodEnd:row.current_period_end || null,
+      cancelAtPeriodEnd:row.cancel_at_period_end === true,
+      credits:Number.isFinite(balance)?balance:0,
+      plans:Object.entries(BILLING_PLANS).map(([key,plan])=>({
+        key,label:plan.label,monthlyCredits:plan.monthlyCredits,available:!!process.env[plan.priceEnv]
+      }))
+    });
+  } catch(error) { apiError(res,error,503); }
+});
+
+app.post('/api/billing/checkout', privateApi, async (req,res) => {
+  if (!req.userId || !req.workspaceId || req.workspaceId === 'legacy-shared') {
+    return res.status(403).json({error:'A personal customer account is required before subscribing.'});
+  }
+  const planKey=String(req.body.plan || '').toLowerCase();
+  const plan=BILLING_PLANS[planKey];
+  if (!plan) return res.status(400).json({error:'Choose Creator, Pro or Studio.'});
+  const priceId=String(process.env[plan.priceEnv] || '').trim();
+  if (!priceId) return res.status(503).json({error:'The Stripe price for '+plan.label+' is not configured by the owner.'});
+  const appUrl=String(process.env.VICECLIPS_APP_URL || '').trim().replace(/\/+$/,'');
+  if (!/^https:\/\/[^/]+$/i.test(appUrl)) return res.status(503).json({error:'The owner must configure VICECLIPS_APP_URL with the public HTTPS app origin.'});
+  const pool=getPool();
+  if (!pool) return res.status(503).json({error:'Billing requires PostgreSQL.'});
+  try {
+    const user=await pool.query('SELECT email FROM vc_users WHERE id=$1 LIMIT 1',[req.userId]);
+    if (!user.rows.length) return res.status(404).json({error:'Customer account was not found.'});
+    const session=await stripePost('checkout/sessions',{
+      mode:'subscription',
+      success_url:appUrl+'/?billing=success',
+      cancel_url:appUrl+'/?billing=cancelled',
+      customer_email:user.rows[0].email,
+      'line_items[0][price]':priceId,
+      'line_items[0][quantity]':'1',
+      'metadata[workspaceId]':req.workspaceId,
+      'metadata[planKey]':planKey,
+      'subscription_data[metadata][workspaceId]':req.workspaceId,
+      'subscription_data[metadata][planKey]':planKey,
+      'allow_promotion_codes':'true'
+    });
+    if (!session.url) throw new Error('Stripe did not return a Checkout URL.');
+    res.setHeader('Cache-Control','no-store');
+    res.json({url:session.url,sessionId:session.id});
+  } catch(error) { apiError(res,error,502); }
+});
+
+app.post('/api/billing/portal', privateApi, async (req,res) => {
+  if (!req.userId || !req.workspaceId || req.workspaceId === 'legacy-shared') {
+    return res.status(403).json({error:'A personal customer account is required.'});
+  }
+  const appUrl=String(process.env.VICECLIPS_APP_URL || '').trim().replace(/\/+$/,'');
+  if (!/^https:\/\/[^/]+$/i.test(appUrl)) return res.status(503).json({error:'The owner must configure VICECLIPS_APP_URL with the public HTTPS app origin.'});
+  const pool=getPool();
+  try {
+    const result=await pool.query('SELECT provider_customer_id FROM vc_subscriptions WHERE workspace_id=$1 LIMIT 1',[req.workspaceId]);
+    const customerId=result.rows[0] && result.rows[0].provider_customer_id;
+    if (!customerId) return res.status(404).json({error:'No Stripe customer subscription has been created yet.'});
+    const portal=await stripePost('billing_portal/sessions',{customer:customerId,return_url:appUrl+'/?billing=returned'});
+    if (!portal.url) throw new Error('Stripe did not return a Billing Portal URL.');
+    res.json({url:portal.url});
+  } catch(error) { apiError(res,error,502); }
+});
+
+app.post('/api/billing/webhook', async (req,res) => {
+  const secret=String(process.env.STRIPE_WEBHOOK_SECRET || '').trim();
+  if (!secret) return res.status(503).json({error:'Stripe webhook signing is not configured.'});
+  if (!verifyStripeWebhook(req.rawBody,req.get('Stripe-Signature'),secret)) {
+    return res.status(400).json({error:'Stripe webhook signature is invalid or expired.'});
+  }
+  const pool=getPool();
+  if (!pool) return res.status(503).json({error:'Stripe webhook processing requires PostgreSQL.'});
+  let event;
+  try { event=JSON.parse(req.rawBody.toString('utf8')); }
+  catch { return res.status(400).json({error:'Stripe sent an invalid event body.'}); }
+  const client=await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const accepted=await client.query(
+      'INSERT INTO vc_billing_events (stripe_event_id,event_type) VALUES ($1,$2) ON CONFLICT (stripe_event_id) DO NOTHING RETURNING id',
+      [String(event.id || ''),String(event.type || 'unknown')]
+    );
+    if (!accepted.rows.length) {
+      await client.query('COMMIT');
+      return res.json({received:true,duplicate:true});
+    }
+    const object=event.data && event.data.object || {};
+    if (event.type === 'checkout.session.completed') {
+      const workspaceId=String(object.metadata && object.metadata.workspaceId || '');
+      const planKey=String(object.metadata && object.metadata.planKey || '');
+      if (workspaceId && BILLING_PLANS[planKey] && object.subscription) {
+        const upsertSql =
+          'INSERT INTO vc_subscriptions (workspace_id,provider,provider_customer_id,provider_subscription_id,provider_price_id,plan_key,status) ' +
+          "VALUES ($1,'stripe',$2,$3,$4,$5,'active') " +
+          'ON CONFLICT (workspace_id) DO UPDATE SET provider_customer_id=EXCLUDED.provider_customer_id,provider_subscription_id=EXCLUDED.provider_subscription_id,provider_price_id=EXCLUDED.provider_price_id,plan_key=EXCLUDED.plan_key,status=' + "'active'" + ',updated_at=now()';
+        await client.query(upsertSql,[workspaceId,object.customer,object.subscription,process.env[BILLING_PLANS[planKey].priceEnv],planKey]);
+        await client.query('UPDATE vc_billing_events SET workspace_id=$1 WHERE stripe_event_id=$2',[workspaceId,event.id]);
+      }
+    } else if (event.type === 'customer.subscription.updated' || event.type === 'customer.subscription.deleted') {
+      const planKey=String(object.metadata && object.metadata.planKey || '');
+      const subscriptionSql =
+        'UPDATE vc_subscriptions SET status=$1,' +
+        'current_period_start=CASE WHEN $2::bigint IS NULL THEN current_period_start ELSE to_timestamp($2) END,' +
+        'current_period_end=CASE WHEN $3::bigint IS NULL THEN current_period_end ELSE to_timestamp($3) END,' +
+        'cancel_at_period_end=$4,plan_key=CASE WHEN $5=' + "''" + ' THEN plan_key ELSE $5 END,updated_at=now() ' +
+        'WHERE provider_subscription_id=$6';
+      await client.query(subscriptionSql,[event.type==='customer.subscription.deleted'?'canceled':String(object.status || 'active'),object.current_period_start || null,object.current_period_end || null,object.cancel_at_period_end===true,planKey,String(object.id || '')]);
+    } else if (event.type === 'invoice.payment_failed') {
+      const subscriptionId=String(object.subscription || object.parent && object.parent.subscription_details && object.parent.subscription_details.subscription || '');
+      if (subscriptionId) await client.query("UPDATE vc_subscriptions SET status='past_due',updated_at=now() WHERE provider_subscription_id=$1",[subscriptionId]);
+    } else if (event.type === 'invoice.paid') {
+      const subscriptionId=String(object.subscription || object.parent && object.parent.subscription_details && object.parent.subscription_details.subscription || '');
+      if (subscriptionId) {
+        const sub=await client.query('SELECT workspace_id,plan_key FROM vc_subscriptions WHERE provider_subscription_id=$1 LIMIT 1',[subscriptionId]);
+        if (sub.rows.length && BILLING_PLANS[sub.rows[0].plan_key]) {
+          const workspaceId=sub.rows[0].workspace_id;
+          const credits=BILLING_PLANS[sub.rows[0].plan_key].monthlyCredits;
+          const ledger=await client.query(
+            'INSERT INTO vc_credit_ledger (workspace_id,delta,reason,idempotency_key,metadata) ' +
+            "VALUES ($1,$2,'Monthly subscription credits',$3,$4::jsonb) " +
+            'ON CONFLICT (idempotency_key) DO NOTHING RETURNING id',
+            [workspaceId,credits,'stripe-invoice-'+String(object.id || ''),JSON.stringify({stripeInvoiceId:object.id,subscriptionId})]
+          );
+          if (ledger.rows.length) {
+            await client.query(
+              'INSERT INTO vc_credit_accounts (workspace_id,balance) VALUES ($1,$2) ' +
+              'ON CONFLICT (workspace_id) DO UPDATE SET balance=vc_credit_accounts.balance + EXCLUDED.balance,updated_at=now()',
+              [workspaceId,credits]
+            );
+            await client.query('UPDATE vc_billing_events SET workspace_id=$1 WHERE stripe_event_id=$2',[workspaceId,event.id]);
+          }
+        }
+      }
+    }
+    await client.query('COMMIT');
+    res.json({received:true});
+  } catch(error) {
+    await client.query('ROLLBACK').catch(()=>{});
+    console.error('[billing] webhook processing failed:',error.message);
+    res.status(500).json({error:'Stripe event could not be processed. It can be retried safely.'});
+  } finally { client.release(); }
+});
+
 app.post('/api/accounts/register', async (req, res) => {
   const pool = getPool();
   if (!pool) return res.status(503).json({ error: 'Customer accounts need PostgreSQL. Add DATABASE_URL to the hosting environment and redeploy.' });
