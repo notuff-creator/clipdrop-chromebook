@@ -45,3 +45,18 @@
 :root[data-theme="light"] .vc-ai-broll-panel .vc-ai-cardhead h3{color:#2d3d52}
 :root[data-theme="light"] .vc-ai-broll-panel .vc-ai-cardhead p{color:#718095}
 @media(max-width:850px){.vc-ai-broll-settings{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+
+.vc-ai-voice-track{margin-top:12px;padding:13px;border:1px solid #ffffff16;border-radius:13px;background:#ffffff04}
+.vc-ai-voice-track .vc-ai-cardhead{margin-bottom:9px}
+.vc-ai-voice-track .vc-ai-cardhead h3{font-size:11px;margin:0 0 4px}
+.vc-ai-voice-track .vc-ai-cardhead p{font-size:9px;margin:0}
+.vc-ai-voice-track-settings{grid-template-columns:1.5fr 1fr 1fr}
+.vc-ai-voice-track-settings .vc-field{min-width:0}
+.vc-ai-voice-track-settings input:disabled,.vc-ai-voice-track-settings select:disabled{opacity:.4}
+.vc-ai-voice-chunk .vc-action{grid-row:auto}
+.vc-ai-voice-chunk .vc-action:disabled{opacity:.45}
+:root[data-theme="light"] .vc-ai-voice-track{background:#f8fafc;border-color:#e0e5ec}
+:root[data-theme="light"] .vc-ai-voice-track .vc-ai-cardhead h3{color:#2d3d52}
+:root[data-theme="light"] .vc-ai-voice-track .vc-ai-cardhead p{color:#718095}
+@media(max-width:850px){.vc-ai-voice-track-settings{grid-template-columns:1fr}}
