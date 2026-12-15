@@ -91,9 +91,9 @@ The optional text overlay is a single static layer, not animated captions or wor
 
 ## Brand Kit and Social Studio
 
-The Brand Kit saves a channel name, tagline, default overlay and text colour in the current browser. The saved overlay and colour can be applied to new local renders.
+The Brand Kit provides Gaming Impact, Podcast Minimal, Neon Stream, Clean Creator and Custom templates. It saves channel name, tagline, overlay text, signature colour, caption preset and caption font. When a PostgreSQL-backed account is signed in, the default brand kit is stored in the workspace's `vc_brand_kits` record and syncs across devices; legacy access falls back to browser storage. The selected caption font and preset are used by the actual ASS subtitle render.
 
-Social Studio creates editable titles, descriptions and hashtags for TikTok, YouTube Shorts and Instagram Reels. Its Hook Lab offers three editable opening-line drafts. These are local writing templates, not generative AI. Publishing, social account OAuth, scheduling and platform analytics are not connected yet.
+Social Studio uses AI for platform-specific titles, descriptions, hashtags and hook variations when the Groq provider is configured. Its Content Calendar is workspace-persistent with PostgreSQL accounts and local-only for legacy invite-code access. Scheduling is a planning feature only: ViceClips does not publish posts automatically until platform OAuth and publishing permissions are configured.
 
 ## Clip Vault and Platform Packs
 
