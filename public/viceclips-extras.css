@@ -119,3 +119,9 @@
 #accountAccessPanel[hidden],#accessCodePanel[hidden]{display:none!important}
 :root[data-theme="light"] .vc-auth-switch{color:#61718a}
 :root[data-theme="light"] .vc-auth-switch:hover{color:#263448}
+
+
+#view-brand #vcBrandTemplate,#view-brand #vcBrandCaptionStyle{width:100%;min-height:40px;border:1px solid var(--border,#ffffff18);border-radius:10px;padding:9px 11px;background:var(--panel,#11151d);color:inherit;font:inherit;font-size:12px}
+#view-brand .vc-brand-preview{min-height:160px;transition:background .2s ease}
+#view-brand .vc-brand-preview strong{font-weight:900;letter-spacing:1.2px;text-shadow:0 2px 12px #0008}
+#view-brand .vc-brand-preview span{display:block;margin-top:8px;font-size:10px;letter-spacing:1.6px;color:#ffffffb8}
