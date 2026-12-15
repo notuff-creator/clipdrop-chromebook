@@ -187,6 +187,78 @@ function getWorkspaceRecord(req, collection, id) {
   return workspaceMatches(req, record) ? record : null;
 }
 
+async function reserveWorkspaceCredits(workspaceId, amount, reason, idempotencyKey, metadata = {}) {
+  const credits = Math.max(0, Math.ceil(Number(amount) || 0));
+  if (!workspaceId || workspaceId === 'legacy-shared' || credits === 0) return { charged:false, amount:0 };
+  const pool = getPool();
+  if (!pool) throw new Error('Credit billing is unavailable because the account database is disconnected.');
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const ledger = await client.query(
+      'INSERT INTO vc_credit_ledger (workspace_id,delta,reason,idempotency_key,metadata) VALUES ($1,$2,$3,$4,$5::jsonb) ON CONFLICT (idempotency_key) DO NOTHING RETURNING id',
+      [workspaceId,-credits,reason,idempotencyKey,JSON.stringify(metadata)]
+    );
+    if (!ledger.rows.length) {
+      await client.query('COMMIT');
+      return { charged:true, amount:credits, duplicate:true };
+    }
+    const updated = await client.query(
+      'UPDATE vc_credit_accounts SET balance=balance-$2,updated_at=now() WHERE workspace_id=$1 AND balance >= $2 RETURNING balance',
+      [workspaceId,credits]
+    );
+    if (!updated.rows.length) {
+      await client.query('ROLLBACK');
+      const error = new Error('You do not have enough credits for this action. Choose a plan or wait for your monthly credits to renew.');
+      error.code = 'INSUFFICIENT_CREDITS';
+      throw error;
+    }
+    await client.query('COMMIT');
+    return { charged:true, amount:credits, balance:Number(updated.rows[0].balance) };
+  } catch (error) {
+    await client.query('ROLLBACK').catch(()=>{});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function refundWorkspaceCredits(workspaceId, amount, reason, reservationKey, metadata = {}) {
+  const credits = Math.max(0, Math.ceil(Number(amount) || 0));
+  if (!workspaceId || workspaceId === 'legacy-shared' || credits === 0 || !reservationKey) return false;
+  const pool = getPool();
+  if (!pool) return false;
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const inserted = await client.query(
+      'INSERT INTO vc_credit_ledger (workspace_id,delta,reason,idempotency_key,metadata) VALUES ($1,$2,$3,$4,$5::jsonb) ON CONFLICT (idempotency_key) DO NOTHING RETURNING id',
+      [workspaceId,credits,reason,'refund:'+reservationKey,JSON.stringify(metadata)]
+    );
+    if (!inserted.rows.length) {
+      await client.query('COMMIT');
+      return false;
+    }
+    await client.query(
+      'INSERT INTO vc_credit_accounts (workspace_id,balance) VALUES ($1,$2) ON CONFLICT (workspace_id) DO UPDATE SET balance=vc_credit_accounts.balance+EXCLUDED.balance,updated_at=now()',
+      [workspaceId,credits]
+    );
+    await client.query('COMMIT');
+    return true;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(()=>{});
+    console.error('[credits] could not refund failed job:',error.message);
+    return false;
+  } finally {
+    client.release();
+  }
+}
+
+async function refundTaskCredits(task, reason) {
+  if (!task || !task.creditReservationKey || !task.creditsReserved) return false;
+  return refundWorkspaceCredits(task.workspaceId,task.creditsReserved,reason,task.creditReservationKey,{jobId:task.id});
+}
+
 async function createDatabaseSession(res, remember, role, identity) {
   const expected = process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN || '';
   const pool = getPool();
