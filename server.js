@@ -12,12 +12,14 @@ const crypto = require('crypto');
 const { pipeline } = require('stream/promises');
 const { Transform } = require('stream');
 const { QUALITY, buildYtDlpArgs, cleanError, createProgressParser, readFinalPath } = require('./grab-downloader');
+const { buildSceneSuggestions } = require('./highlight-engine');
 
 const app = express();
 const PORT = Number(process.env.PORT) || 10000;
 const ROOT = path.join(os.tmpdir(), 'viceclips-jobs');
 const jobs = new Map();
 const clips = new Map();
+const highlightJobs = new Map();
 const downloadTickets = new Map();
 const windowsWorkers = new Map();
 const workerPairCodes = new Map();
@@ -275,6 +277,9 @@ function prune() {
       jobs.delete(id);
     }
   }
+  for (const [id, task] of highlightJobs) {
+    if (now - task.createdAt > TTL_MS && task.status !== 'processing') highlightJobs.delete(id);
+  }
   for (const [id, c] of clips) {
     if (now - c.createdAt > TTL_MS && c.status !== 'processing') {
       if (c.dir) fsp.rm(c.dir, { recursive: true, force: true }).catch(() => {});
@@ -421,8 +426,8 @@ function startYtDlpJob(job) {
 function startJob(job) {
   return startYtDlpJob(job);
 }
-app.get('/api/health',(_req,res) => res.json({ok:true,service:'ViceClips',version:'1.2.0',downloader:'yt-dlp',ffmpeg:fs.existsSync(process.env.FFMPEG_PATH || '/usr/bin/ffmpeg'),ytdlp:fs.existsSync(process.env.YTDLP_PATH || '/opt/viceclips-venv/bin/yt-dlp'),deno:fs.existsSync(process.env.DENO_PATH || '/opt/viceclips-tools/deno'),privateApiConfigured:(process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN || '').length >= 32}));
-app.get('/api/config',(_req,res) => res.json({service:'ViceClips',version:'1.2.0',downloader:'yt-dlp',privateApiConfigured:(process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN || '').length >= 32,ytdlpConfigured:fs.existsSync(process.env.YTDLP_PATH || '/opt/viceclips-venv/bin/yt-dlp'),denoConfigured:fs.existsSync(process.env.DENO_PATH || '/opt/viceclips-tools/deno')}));
+app.get('/api/health',(_req,res) => res.json({ok:true,service:'ViceClips',version:'1.3.0',downloader:'yt-dlp',smartHighlightScan:'scene-activity-beta',ffmpeg:fs.existsSync(process.env.FFMPEG_PATH || '/usr/bin/ffmpeg'),ytdlp:fs.existsSync(process.env.YTDLP_PATH || '/opt/viceclips-venv/bin/yt-dlp'),deno:fs.existsSync(process.env.DENO_PATH || '/opt/viceclips-tools/deno'),privateApiConfigured:(process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN || '').length >= 32}));
+app.get('/api/config',(_req,res) => res.json({service:'ViceClips',version:'1.3.0',downloader:'yt-dlp',smartHighlightScan:'scene-activity-beta',privateApiConfigured:(process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN || '').length >= 32,ytdlpConfigured:fs.existsSync(process.env.YTDLP_PATH || '/opt/viceclips-venv/bin/yt-dlp'),denoConfigured:fs.existsSync(process.env.DENO_PATH || '/opt/viceclips-tools/deno')}));
 
 app.get('/api/session',(req,res) => {
   const expected = process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN || '';
@@ -553,30 +558,210 @@ app.post('/api/worker/heartbeat', windowsWorkerApi, (req, res) => {
 
 app.get('/api/worker/next', windowsWorkerApi, (req, res) => {
   const now = Date.now();
-  for (const job of jobs.values()) {
-    if (job.engine === 'windows' && job.status === 'downloading' && job.leaseAt && now - job.leaseAt > 5 * 60 * 1000) {
-      const owner = windowsWorkers.get(job.assignedWorkerId);
+  const recoverExpired = collection => {
+    for (const task of collection.values()) {
+      if (task.status !== 'processing' && task.status !== 'downloading') continue;
+      if (!task.leaseAt || now - task.leaseAt <= 5 * 60 * 1000) continue;
+      const owner = windowsWorkers.get(task.assignedWorkerId);
       if (!owner || now - owner.lastSeen > 5 * 60 * 1000) {
-        job.status = 'queued';
-        job.assignedWorkerId = null;
-        job.leaseAt = null;
-        job.stage = 'Waiting for Windows helper';
-        job.message = 'The previous worker disconnected. Waiting for another attempt.';
+        task.status = 'queued';
+        task.assignedWorkerId = null;
+        task.leaseAt = null;
+        task.message = 'The previous worker disconnected. Waiting for the Windows host.';
       }
     }
+  };
+  recoverExpired(jobs);
+  recoverExpired(highlightJobs);
+  recoverExpired(clips);
+
+  const download = [...jobs.values()].find(item =>
+    item.engine === 'windows' && item.status === 'queued' &&
+    (!item.assignedWorkerId || item.assignedWorkerId === req.worker.id)
+  );
+  if (download) {
+    download.status = 'downloading';
+    download.assignedWorkerId = req.worker.id;
+    download.leaseAt = now;
+    download.stage = 'Starting on Windows';
+    download.message = 'Windows helper accepted the job';
+    return res.json({ job: {
+      jobType: 'download',
+      id: download.id, url: download.url, mode: download.mode, audioOnly: download.audioOnly,
+      quality: download.quality, format: download.format, audioQuality: download.audioQuality,
+      options: download.options
+    } });
   }
-  const job = [...jobs.values()].find(item => item.engine === 'windows' && item.status === 'queued' && (!item.assignedWorkerId || item.assignedWorkerId === req.worker.id));
-  if (!job) return res.json({ job: null });
-  job.status = 'downloading';
-  job.assignedWorkerId = req.worker.id;
-  job.leaseAt = now;
-  job.stage = 'Starting on Windows';
-  job.message = 'Windows helper accepted the job';
-  res.json({ job: {
-    id: job.id, url: job.url, mode: job.mode, audioOnly: job.audioOnly,
-    quality: job.quality, format: job.format, audioQuality: job.audioQuality,
-    options: job.options
-  } });
+
+  const analysis = [...highlightJobs.values()].find(item =>
+    item.status === 'queued' && (!item.assignedWorkerId || item.assignedWorkerId === req.worker.id)
+  );
+  if (analysis) {
+    analysis.status = 'processing';
+    analysis.assignedWorkerId = req.worker.id;
+    analysis.leaseAt = now;
+    analysis.progress = 5;
+    analysis.message = 'Scanning visual scene changes on the Windows host';
+    const source = jobs.get(analysis.sourceId);
+    return res.json({ job: {
+      jobType: 'analysis',
+      id: analysis.id,
+      sourceId: analysis.sourceId,
+      sourceFilename: source?.filename || 'source.mp4'
+    } });
+  }
+
+  const clip = [...clips.values()].find(item =>
+    item.status === 'queued' && (!item.assignedWorkerId || item.assignedWorkerId === req.worker.id)
+  );
+  if (clip) {
+    clip.status = 'processing';
+    clip.assignedWorkerId = req.worker.id;
+    clip.leaseAt = now;
+    clip.progress = 5;
+    clip.message = 'Preparing local clip render';
+    const source = jobs.get(clip.sourceId);
+    return res.json({ job: {
+      jobType: 'clip',
+      id: clip.id,
+      sourceId: clip.sourceId,
+      sourceFilename: source?.filename || 'source.mp4',
+      start: clip.start,
+      end: clip.end,
+      aspectRatio: clip.aspectRatio,
+      layout: clip.layout,
+      overlayText: clip.overlayText,
+      audioEnhance: clip.audioEnhance
+    } });
+  }
+
+  res.json({ job: null });
+});
+
+app.get('/api/worker/highlights/:id/source', windowsWorkerApi, (req, res) => {
+  const task = highlightJobs.get(req.params.id);
+  const source = task && jobs.get(task.sourceId);
+  if (!task || task.status !== 'processing' || task.assignedWorkerId !== req.worker.id ||
+      !source || source.status !== 'completed' || !source.filePath) {
+    return res.status(404).json({ error: 'The source for this highlight scan is no longer available.' });
+  }
+  sendInlineMedia(res, source.filePath);
+});
+
+app.post('/api/worker/highlights/:id/result', windowsWorkerApi, (req, res) => {
+  const task = highlightJobs.get(req.params.id);
+  if (!task || task.status !== 'processing' || task.assignedWorkerId !== req.worker.id) {
+    return res.status(404).json({ error: 'That highlight scan is no longer assigned to this Windows host.' });
+  }
+  try {
+    const duration = Number(req.body.duration);
+    const suggestions = buildSceneSuggestions({
+      sceneTimes: req.body.sceneTimes,
+      duration,
+      clipCount: task.clipCount,
+      clipSeconds: task.clipSeconds
+    });
+    task.duration = duration;
+    task.suggestions = suggestions;
+    task.progress = 100;
+    task.status = 'completed';
+    task.message = suggestions.length
+      ? 'Visual activity scan complete. Review the suggested moments.'
+      : 'The scan finished, but no strong scene changes were found.';
+    task.finishedAt = Date.now();
+    task.leaseAt = Date.now();
+    res.json({ ok: true, suggestions: suggestions.length });
+  } catch (error) {
+    res.status(400).json({ error: error.message || 'The scan result was invalid.' });
+  }
+});
+
+app.post('/api/worker/highlights/:id/fail', windowsWorkerApi, (req, res) => {
+  const task = highlightJobs.get(req.params.id);
+  if (!task || task.status !== 'processing' || task.assignedWorkerId !== req.worker.id) {
+    return res.status(404).json({ error: 'That highlight scan is no longer assigned to this Windows host.' });
+  }
+  task.status = 'failed';
+  task.error = String(req.body.error || 'The Windows host could not scan this source.').slice(0, 360);
+  task.message = task.error;
+  task.finishedAt = Date.now();
+  task.leaseAt = Date.now();
+  res.json({ ok: true });
+});
+
+app.get('/api/worker/clips/:id/source', windowsWorkerApi, (req, res) => {
+  const clip = clips.get(req.params.id);
+  const source = clip && jobs.get(clip.sourceId);
+  if (!clip || clip.status !== 'processing' || clip.assignedWorkerId !== req.worker.id ||
+      !source || source.status !== 'completed' || !source.filePath) {
+    return res.status(404).json({ error: 'The source for this clip render is no longer available.' });
+  }
+  sendInlineMedia(res, source.filePath);
+});
+
+app.post('/api/worker/clips/:id/progress', windowsWorkerApi, (req, res) => {
+  const clip = clips.get(req.params.id);
+  if (!clip || clip.status !== 'processing' || clip.assignedWorkerId !== req.worker.id) {
+    return res.status(404).json({ error: 'That clip render is no longer assigned to this Windows host.' });
+  }
+  const progress = Number(req.body.progress);
+  if (Number.isFinite(progress)) clip.progress = Math.min(99, Math.max(clip.progress || 0, progress));
+  clip.message = String(req.body.message || 'Rendering on the Windows host').slice(0, 180);
+  clip.leaseAt = Date.now();
+  res.json({ ok: true });
+});
+
+app.post('/api/worker/clips/:id/fail', windowsWorkerApi, (req, res) => {
+  const clip = clips.get(req.params.id);
+  if (!clip || clip.status !== 'processing' || clip.assignedWorkerId !== req.worker.id) {
+    return res.status(404).json({ error: 'That clip render is no longer assigned to this Windows host.' });
+  }
+  clip.status = 'failed';
+  clip.error = String(req.body.error || 'The Windows host could not render this clip.').slice(0, 360);
+  clip.message = clip.error;
+  clip.finishedAt = Date.now();
+  clip.leaseAt = Date.now();
+  res.json({ ok: true });
+});
+
+app.put('/api/worker/clips/:id/file', windowsWorkerApi, async (req, res) => {
+  const clip = clips.get(req.params.id);
+  if (!clip || clip.status !== 'processing' || clip.assignedWorkerId !== req.worker.id) {
+    return res.status(404).json({ error: 'That clip render is no longer assigned to this Windows host.' });
+  }
+  const expectedBytes = Number(req.get('Content-Length'));
+  if (!Number.isSafeInteger(expectedBytes) || expectedBytes < 12 || expectedBytes > MAX_BYTES) {
+    return res.status(413).json({ error: 'The rendered clip must be between 12 bytes and 1 GB.' });
+  }
+  const target = path.join(clip.dir, 'rendered.mp4');
+  const temporary = target + '.' + crypto.randomUUID() + '.part';
+  let received = 0;
+  const limiter = new Transform({
+    transform(chunk, _encoding, callback) {
+      received += chunk.length;
+      if (received > MAX_BYTES || received > expectedBytes) return callback(new Error('The rendered clip exceeded its declared size or the 1 GB limit.'));
+      callback(null, chunk);
+    }
+  });
+  try {
+    await pipeline(req, limiter, fs.createWriteStream(temporary, { flags: 'wx' }));
+    const stat = await fsp.stat(temporary);
+    if (!stat.isFile() || stat.size !== expectedBytes || stat.size < 12) throw new Error('The rendered clip size did not match its Content-Length.');
+    if (!await hasSupportedVideoSignature(temporary, 'mp4')) throw new Error('The Windows host returned a file that is not a valid MP4 container.');
+    await probeUploadedVideo(temporary);
+    await fsp.rename(temporary, target);
+    clip.filePath = target;
+    clip.filename = clip.filename || ('ViceClips-' + clip.id + '.mp4');
+    clip.progress = 100;
+    clip.status = 'completed';
+    clip.message = 'Your clip is ready';
+    clip.finishedAt = Date.now();
+    clip.leaseAt = Date.now();
+    res.json({ ok: true, filename: clip.filename, bytes: stat.size });
+  } catch (error) {
+    await fsp.rm(temporary, { force: true }).catch(() => {});
+    res.status(400).json({ error: error.message || 'The rendered clip upload failed.' });
+  }
 });
 
 app.post('/api/worker/jobs/:id/progress', windowsWorkerApi, (req, res) => {
@@ -904,48 +1089,88 @@ app.get('/api/file/:id',(req,res) => {
   if (!j || j.status !== 'completed' || !j.filePath) return res.status(404).send('The file is not ready or has expired.');
   res.download(j.filePath,j.filename);
 });
-app.post('/api/clip',privateApi,async(req,res) => {
+app.post('/api/highlights', privateApi, async (req, res) => {
   try {
-    const source = jobs.get(String(req.body.sourceId || ''));
-    if (!source || source.status !== 'completed' || !source.filePath || source.audioOnly) throw new Error('Choose a completed video download first.');
+    if (req.body.rightsConfirmed !== true) throw new Error('Confirm that you own this source or have permission to analyze and edit it.');
+    const sourceId = String(req.body.sourceId || '');
+    const source = jobs.get(sourceId);
+    if (!source || source.status !== 'completed' || !source.filePath || source.audioOnly) {
+      throw new Error('Choose a completed video source first.');
+    }
+    const clipCount = Number(req.body.clipCount || 5);
+    const clipSeconds = Number(req.body.clipSeconds || 30);
+    if (!Number.isInteger(clipCount) || clipCount < 1 || clipCount > 10) throw new Error('Choose between 1 and 10 suggested clips.');
+    if (!Number.isFinite(clipSeconds) || clipSeconds < 10 || clipSeconds > 90) throw new Error('Choose a clip length between 10 and 90 seconds.');
+    const id = crypto.randomUUID();
+    const task = {
+      id, sourceId, clipCount, clipSeconds,
+      status: 'queued', progress: 0, message: onlineWindowsWorkers().length
+        ? 'Waiting for the Windows host'
+        : 'Waiting for the Windows host to reconnect',
+      createdAt: Date.now()
+    };
+    highlightJobs.set(id, task);
+    res.status(202).json({ id, status: task.status, message: task.message });
+  } catch (error) {
+    apiError(res, error, 400);
+  }
+});
+
+app.get('/api/highlights/:id', privateApi, (req, res) => {
+  const task = highlightJobs.get(req.params.id);
+  if (!task) return res.status(404).json({ error: 'Highlight scan not found or expired.' });
+  res.json({
+    id: task.id, sourceId: task.sourceId, status: task.status,
+    progress: task.progress || 0, message: task.message || '',
+    error: task.error || null, duration: task.duration || null,
+    suggestions: task.suggestions || []
+  });
+});
+
+app.post('/api/clip', privateApi, async (req, res) => {
+  try {
+    const sourceId = String(req.body.sourceId || '');
+    const source = jobs.get(sourceId);
+    if (!source || source.status !== 'completed' || !source.filePath || source.audioOnly) {
+      throw new Error('Choose a completed video source first.');
+    }
     const start = Number(req.body.start);
     const end = Number(req.body.end);
     const duration = end - start;
-    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || duration < 1 || duration > 180) throw new Error('Choose a clip between 1 and 180 seconds with a valid start and end.');
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || duration < 1 || duration > 180) {
+      throw new Error('Choose a clip between 1 and 180 seconds with a valid start and end.');
+    }
+    const aspectRatio = String(req.body.aspectRatio || '9:16');
+    if (!['9:16', '1:1', '16:9'].includes(aspectRatio)) throw new Error('Choose 9:16, 1:1 or 16:9 output.');
+    const layout = String(req.body.layout || 'fill');
+    if (!['fill', 'fit'].includes(layout)) throw new Error('Choose a supported framing layout.');
+    const overlayText = String(req.body.overlayText || '').trim().slice(0, 100);
+    const overlayColor = String(req.body.overlayColor || '#ffffff');
+    if (!/^#[0-9a-f]{6}$/i.test(overlayColor)) throw new Error('Choose a valid overlay colour.');
+    const audioEnhance = req.body.audioEnhance === true;
     const id = crypto.randomUUID();
-    const dir = path.join(ROOT,'clip-' + id);
-    await fsp.mkdir(dir,{recursive:true});
-    const output = path.join(dir,'ViceClips-' + id + '.mp4');
-    const c = {id,dir,status:'processing',progress:0,message:'Rendering vertical MP4',createdAt:Date.now(),filename:path.basename(output)};
-    clips.set(id,c);
-    const args = ['-hide_banner','-y','-ss',String(start),'-i',source.filePath,'-t',String(duration),
-      '-vf','scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1',
-      '-c:v','libx264','-preset','veryfast','-crf','21','-c:a','aac','-b:a','160k','-movflags','+faststart',output];
-    const child = spawn(process.env.FFMPEG_PATH || '/usr/bin/ffmpeg',args,{shell:false});
-    let stderr = '';
-    child.stderr.on('data',chunk => {
-      stderr += chunk.toString();
-      const t = stderr.match(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/g);
-      if (t && duration) {
-        const last = t[t.length-1].match(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/);
-        if (last) c.progress = Math.min(99,Math.round((Number(last[1])*3600 + Number(last[2])*60 + Number(last[3])) / duration * 100));
-      }
-      if (stderr.length > 5000) stderr = stderr.slice(-3000);
-    });
-    child.on('error',e => { c.status='failed'; c.error='Could not start FFmpeg: ' + e.message; });
-    child.on('close',async code => {
-      if (code !== 0) { c.status='failed'; c.error=(stderr.trim().split('\n').slice(-2).join(' ').slice(0,320)) || 'FFmpeg could not render this clip.'; return; }
-      const stat = await fsp.stat(output).catch(() => null);
-      if (!stat || !stat.size) { c.status='failed'; c.error='FFmpeg created an empty clip.'; return; }
-      c.filePath=output; c.progress=100; c.status='completed'; c.message='Your vertical clip is ready';
-    });
-    res.status(202).json({id});
-  } catch(e) { apiError(res,e,400); }
+    const dir = path.join(ROOT, 'clip-' + id);
+    await fsp.mkdir(dir, { recursive: true });
+    const clip = {
+      id, dir, sourceId, start, end, duration, aspectRatio, layout,
+      overlayText, overlayColor, audioEnhance,
+      status: 'queued', progress: 0,
+      message: onlineWindowsWorkers().length
+        ? 'Queued for local Windows rendering'
+        : 'Waiting for the Windows host to reconnect',
+      createdAt: Date.now(),
+      filename: 'ViceClips-' + id + '.mp4'
+    };
+    clips.set(id, clip);
+    res.status(202).json({ id, status: clip.status, message: clip.message });
+  } catch (error) {
+    apiError(res, error, 400);
+  }
 });
 app.get('/api/clip/:id',privateApi,(req,res) => {
   const c = clips.get(req.params.id);
   if (!c) return res.status(404).json({error:'Clip job not found or expired.'});
-  res.json({id:c.id,status:c.status,progress:c.progress,message:c.message,error:c.error || null,filename:c.filename});
+  res.json({id:c.id,status:c.status,progress:c.progress,message:c.message,error:c.error || null,filename:c.filename,aspectRatio:c.aspectRatio || '9:16'});
 });
 app.post('/api/clip/:id/file-ticket',privateApi,(req,res) => {
   const c = clips.get(req.params.id);
@@ -989,6 +1214,7 @@ if (require.main === module) {
 }
 app.locals.jobs = jobs;
 app.locals.clips = clips;
+app.locals.highlightJobs = highlightJobs;
 app.locals.downloadTickets = downloadTickets;
 app.locals.windowsWorkers = windowsWorkers;
 app.locals.workerPairCodes = workerPairCodes;
