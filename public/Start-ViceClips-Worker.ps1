@@ -632,11 +632,23 @@ function Invoke-ClipJob($Job) {
                 $volumeText = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.##}', $voiceoverVolume)
                 $mainAudio = & $FfprobePath -v error -select_streams a:0 -show_entries stream=codec_type -of default=noprint_wrappers=1:nokey=1 $sourcePath 2>$null
                 if ([string]$mainAudio -match 'audio') {
-                    $filterParts.Add('[0:a]volume=0.35[mainaudio]')
+                    if ($Job.audioEnhance -eq $true) {
+                        $filterParts.Add('[0:a]highpass=f=80,lowpass=f=15000,afftdn=nr=10:nf=-25:tn=1,volume=0.35[mainaudio]')
+                    } else {
+                        $filterParts.Add('[0:a]volume=0.35[mainaudio]')
+                    }
                     $filterParts.Add("[" + $voiceoverInputIndex + ":a]adelay=" + $voiceoverAtText + "|" + $voiceoverAtText + ",volume=" + $volumeText + "[voiceaudio]")
-                    $filterParts.Add('[mainaudio][voiceaudio]amix=inputs=2:duration=first:dropout_transition=2[aout]')
+                    if ($Job.audioEnhance -eq $true) {
+                        $filterParts.Add('[mainaudio][voiceaudio]amix=inputs=2:duration=first:dropout_transition=2, loudnorm=I=-16:LRA=11:TP=-1.5[aout]')
+                    } else {
+                        $filterParts.Add('[mainaudio][voiceaudio]amix=inputs=2:duration=first:dropout_transition=2[aout]')
+                    }
                 } else {
-                    $filterParts.Add("[" + $voiceoverInputIndex + ":a]adelay=" + $voiceoverAtText + "|" + $voiceoverAtText + ",volume=" + $volumeText + "[aout]")
+                    if ($Job.audioEnhance -eq $true) {
+                        $filterParts.Add("[" + $voiceoverInputIndex + ":a]adelay=" + $voiceoverAtText + "|" + $voiceoverAtText + ",volume=" + $volumeText + ",loudnorm=I=-16:LRA=11:TP=-1.5[aout]")
+                    } else {
+                        $filterParts.Add("[" + $voiceoverInputIndex + ":a]adelay=" + $voiceoverAtText + "|" + $voiceoverAtText + ",volume=" + $volumeText + "[aout]")
+                    }
                 }
             }
 
@@ -657,7 +669,7 @@ function Invoke-ClipJob($Job) {
         } else {
             $arguments += @('-c:a','aac','-b:a','160k')
         }
-        if ($Job.audioEnhance -eq $true -and $voiceoverInputIndex -lt 0) { $arguments += @('-af','loudnorm=I=-16:LRA=11:TP=-1.5') }
+        if ($Job.audioEnhance -eq $true -and $voiceoverInputIndex -lt 0) { $arguments += @('-af','highpass=f=80,lowpass=f=15000,afftdn=nr=10:nf=-25:tn=1,loudnorm=I=-16:LRA=11:TP=-1.5') }
         $arguments += @('-movflags','+faststart',$outputPath)
 
         Send-WorkerTaskProgress -Path ('/api/worker/clips/' + $jobId + '/progress') -Progress 15 -Message 'Preparing video layout'
@@ -667,6 +679,35 @@ function Invoke-ClipJob($Job) {
         if ($file.Length -lt 12 -or $file.Length -gt 1GB) { throw 'The rendered clip is empty or larger than the 1 GB limit.' }
         $probe = & $FfprobePath -v error -select_streams v:0 -show_entries stream=codec_type -of default=noprint_wrappers=1:nokey=1 $outputPath 2>&1
         if ($LASTEXITCODE -ne 0 -or [string]$probe -notmatch 'video') { throw 'FFprobe could not validate the rendered clip.' }
+
+        # Create a share-ready thumbnail from the finished clip before marking the MP4 complete.
+        try {
+            $thumbnailPath = Join-Path $jobDir 'thumbnail.jpg'
+            $thumbnailTime = [Math]::Max(0.1, [Math]::Min($clipDuration - 0.1, $clipDuration * 0.42))
+            $thumbnailTimeText = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.###}', $thumbnailTime)
+            $thumbnailFilter = 'scale=iw:ih,setsar=1'
+            $thumbnailTitle = [string]$Job.thumbnailText
+            if (-not [string]::IsNullOrWhiteSpace($thumbnailTitle)) {
+                $thumbnailTitlePath = Join-Path $jobDir 'thumbnail-title.txt'
+                $utf8 = New-Object System.Text.UTF8Encoding($false)
+                [IO.File]::WriteAllText($thumbnailTitlePath, $thumbnailTitle, $utf8)
+                $thumbnailFont = Join-Path $env:WINDIR 'Fonts\arialbd.ttf'
+                if (-not (Test-Path -LiteralPath $thumbnailFont)) { $thumbnailFont = Join-Path $env:WINDIR 'Fonts\arial.ttf' }
+                $safeThumbnailTitle = ConvertTo-FfmpegFilterPath $thumbnailTitlePath
+                $safeThumbnailFont = ConvertTo-FfmpegFilterPath $thumbnailFont
+                $thumbnailFilter = "drawtext=fontfile='$safeThumbnailFont':textfile='$safeThumbnailTitle':fontcolor=white:fontsize=64:borderw=4:bordercolor=black:box=1:boxcolor=black@0.55:boxborderw=20:x=(w-text_w)/2:y=h*0.70,setsar=1"
+            }
+            & $FfmpegPath -hide_banner -loglevel error -y -ss $thumbnailTimeText -i $outputPath -frames:v 1 -vf $thumbnailFilter -q:v 2 -update 1 $thumbnailPath 2>&1 | ForEach-Object { }
+            if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $thumbnailPath) -and (Get-Item -LiteralPath $thumbnailPath).Length -gt 128) {
+                $thumbnailUri = $script:ServerUrl.TrimEnd('/') + '/api/worker/clips/' + $jobId + '/thumbnail'
+                Invoke-WebRequest -UseBasicParsing -Uri $thumbnailUri -Method Put -Headers $uploadHeaders -ContentType 'image/jpeg' -InFile $thumbnailPath -TimeoutSec 180
+                Write-Status 'Generated a share-ready clip thumbnail.'
+            } else {
+                Write-Status 'Thumbnail extraction failed; the finished MP4 will still be uploaded.'
+            }
+        } catch {
+            Write-Status ('Thumbnail generation failed; continuing with the finished MP4: ' + $_.Exception.Message)
+        }
 
         Send-WorkerTaskProgress -Path ('/api/worker/clips/' + $jobId + '/progress') -Progress 92 -Message 'Uploading finished clip to ViceClips'
         $uploadUri = $script:ServerUrl.TrimEnd('/') + '/api/worker/clips/' + $jobId + '/file'
