@@ -73,3 +73,20 @@ test('builds branded ASS caption presets for gaming, podcasts and neon styles', 
   assert.match(neon,/Style: Default,Arial Black,56/);
   assert.match(gaming,/Dialogue:/);
 });
+
+
+test('uses the selected approved caption font in ASS output', () => {
+  const ass = buildAssCaptions([
+    {word:'Brand',start:0,end:.4},
+    {word:'type!',start:.4,end:.9}
+  ], {clipStart:0,clipEnd:3,style:'gaming',fontFamily:'Impact'});
+  assert.match(ass,/Style: Default,Impact,62/);
+});
+
+test('caption font selection rejects unapproved font names and falls back to the preset', () => {
+  const ass = buildAssCaptions([
+    {word:'Brand',start:0,end:.4}
+  ], {clipStart:0,clipEnd:3,style:'podcast',fontFamily:'Comic Sans<script>'});
+  assert.match(ass,/Style: Default,Arial,44/);
+  assert.doesNotMatch(ass,/Comic Sans/);
+});
