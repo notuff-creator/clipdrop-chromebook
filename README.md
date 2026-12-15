@@ -107,6 +107,41 @@ The creator workflow add-on adds:
 
 The Clip Vault is a workflow enhancement over the existing render API. It does not add a new AI model. Saved moments, export history, and recipes are browser-local and are not yet synced between devices or isolated by customer account. Rendered files still use the existing temporary backend storage and can disappear after cleanup or a service restart.
 
+## AI Studio: Speech, semantic highlights and captions
+
+AI Studio adds a speech-aware workflow to the existing Windows worker:
+
+1. The Windows helper downloads the selected source from the protected worker endpoint.
+2. FFmpeg extracts mono 16 kHz FLAC audio in three-minute chunks.
+3. The helper sends each audio chunk to the hosted backend over its authenticated worker channel.
+4. The backend sends those audio chunks to Groq Whisper Large V3 Turbo and stores word-level timestamps.
+5. AI Studio can send the timestamped transcript to Groq GPT-OSS 20B to select distinct moments based on the spoken content, custom instructions and content category.
+6. A customer can render a selected range with synchronized karaoke, bold or clean captions. The backend creates an ASS subtitle track; the Windows helper burns it into the video with FFmpeg.
+7. Captions and voice transcript text can be reviewed in AI Studio. Transcript exports are available as text.
+
+### Required AI configuration
+
+Set `VICECLIPS_GROQ_API_KEY` in the hosting service's environment settings (Render for the current private control plane). Do not put the key in GitHub or browser JavaScript. Redeploy after setting it. The AI Studio status panel checks whether the backend has the key.
+
+Groq receives the extracted audio for speech recognition and the transcript text for highlight selection. These provider calls can incur usage charges and are subject to the provider's file, model, account and rate limits. The current worker sends at most 22 MB per audio chunk and splits source audio every three minutes. A source with no usable audio track cannot be transcribed.
+
+### AI Studio controls
+
+- Select a source video and spoken language, then generate a word-timestamped transcript.
+- Ask AI to find highlights for gaming, podcasts, livestreams, sports, tutorials or general videos.
+- Add instructions such as "Find the funniest reactions" or "Keep full setup and payoff; avoid long introductions."
+- Review AI-selected clip times, scores and reasons; save strong moments to Clip Vault.
+- Render with karaoke word progression, bold captions or clean subtitle styling.
+- Set a horizontal crop focus from left to right when filling a vertical/square frame. This is a manually selected crop position, not automatic face tracking.
+
+The AI highlight model currently analyzes transcript context. It does not yet inspect every video frame, verify game events visually, identify speakers, or predict actual platform virality. The existing Smart Highlights scanner remains a separate visual-scene-change beta.
+
+## SaaS database foundation
+
+`database/schema.sql` defines PostgreSQL tables for users, workspaces, membership roles, sessions, projects, assets, jobs, brand kits, subscriptions, credit balances and ledger entries, OAuth connections, scheduled posts and audit events.
+
+This is the schema foundation, not a completed account/billing rollout. The current Express app still uses invite-code sessions, in-memory job maps and temporary media storage. The schema is not yet connected to the request handlers. Real customer accounts, tenant isolation, persistent job recovery, permanent object storage, Stripe checkout/webhooks and social OAuth publishing must be integrated and tested before taking public subscriptions.
+
 ## Limitations
 
 - This starter now has a visual scene-change highlight beta and Windows-host clip rendering, but it does not yet include transcript-aware or multimodal AI highlight selection.
