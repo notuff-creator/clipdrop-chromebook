@@ -14,6 +14,9 @@ const { Transform } = require('stream');
 const { QUALITY, buildYtDlpArgs, cleanError, createProgressParser, readFinalPath } = require('./grab-downloader');
 const { buildSceneSuggestions } = require('./highlight-engine');
 const { normalizeTranscriptWords, buildTimedTranscript, validateAiSuggestions, buildAssCaptions } = require('./transcription-engine');
+const { getPool, ensureSchema, closePool } = require('./database');
+const { promisify } = require('util');
+const scryptAsync = promisify(crypto.scrypt);
 
 const app = express();
 const PORT = Number(process.env.PORT) || 10000;
@@ -58,12 +61,18 @@ function getCookie(req, name) {
   return '';
 }
 
-function makeSessionValue(secret, remember, role = 'customer') {
+function makeSessionValue(secret, remember, role = 'customer', identity = {}) {
   const expiresAt = Date.now() + (remember ? SESSION_REMEMBER_MS : SESSION_TEMP_MS);
   const safeRole = role === 'owner' ? 'owner' : 'customer';
-  const payload = Buffer.from(JSON.stringify({ exp: expiresAt, remembered: !!remember, role: safeRole })).toString('base64url');
+  const payload = Buffer.from(JSON.stringify({
+    exp: expiresAt,
+    remembered: !!remember,
+    role: safeRole,
+    userId: identity.userId || null,
+    workspaceId: identity.workspaceId || null
+  })).toString('base64url');
   const signature = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
-  return { value: payload + '.' + signature, expiresAt, role: safeRole };
+  return { value: payload + '.' + signature, expiresAt, role: safeRole, userId: identity.userId || null, workspaceId: identity.workspaceId || null };
 }
 
 function makeCustomerRedirectTicket(secret) {
@@ -104,7 +113,9 @@ function readSession(req, secret) {
       expiresAt: payload.exp,
       remembered: payload.remembered === true,
       // Pre-role sessions are treated as customer sessions, not owner sessions.
-      role: payload.role === 'owner' ? 'owner' : payload.role === 'customer' ? 'customer' : 'legacy'
+      role: payload.role === 'owner' ? 'owner' : payload.role === 'customer' ? 'customer' : 'legacy',
+      userId: typeof payload.userId === 'string' ? payload.userId : null,
+      workspaceId: typeof payload.workspaceId === 'string' ? payload.workspaceId : null
     };
   } catch {
     return null;
@@ -131,9 +142,65 @@ function privateApi(req, res, next) {
   const expected = process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN || '';
   if (expected.length < 32) return res.status(503).json({ error: 'Private backend is not configured. Set VICECLIPS_PRIVATE_ACCESS_TOKEN in the hosting environment.' });
   const supplied = req.get('X-ViceClips-Private-Token') || '';
+  if (tokenEqual(expected, supplied)) {
+    req.userId = null;
+    req.workspaceId = 'legacy-shared';
+    return next();
+  }
   const session = readSession(req, expected);
-  if (!tokenEqual(expected, supplied) && (!session || session.role === 'legacy')) return res.status(401).json({ error: 'Enter the ViceClips owner or customer access code to continue.' });
-  next();
+  if (!session || session.role === 'legacy') return res.status(401).json({ error: 'Enter the ViceClips owner or customer access code to continue.' });
+  if (session.userId && session.workspaceId) {
+    const pool = getPool();
+    if (!pool) return res.status(503).json({ error: 'Database-backed account sessions are unavailable because DATABASE_URL is not configured.' });
+    const cookieValue = getCookie(req, SESSION_COOKIE);
+    const sessionHash = crypto.createHash('sha256').update(cookieValue).digest();
+    pool.query(
+      'SELECT m.role FROM vc_sessions s JOIN vc_workspace_members m ON m.user_id = s.user_id WHERE s.token_hash = $1 AND s.user_id = $2 AND m.workspace_id = $3 AND s.expires_at > now() LIMIT 1',
+      [sessionHash, session.userId, session.workspaceId]
+    ).then(result => {
+      if (!result.rows.length) {
+        clearSessionCookie(res);
+        return res.status(401).json({ error: 'Your account session expired or your workspace access changed. Sign in again.' });
+      }
+      req.userId = session.userId;
+      req.workspaceId = session.workspaceId;
+      req.workspaceRole = result.rows[0].role;
+      return next();
+    }).catch(error => {
+      console.error('[database] account session check failed:', error.message);
+      return res.status(503).json({ error: 'Account authentication is temporarily unavailable. Check the PostgreSQL connection.' });
+    });
+    return;
+  }
+  req.userId = null;
+  req.workspaceId = 'legacy-shared';
+  return next();
+}
+
+function workspaceMatches(req, record) {
+  if (!record) return false;
+  return (record.workspaceId || 'legacy-shared') === (req.workspaceId || 'legacy-shared');
+}
+
+function getWorkspaceRecord(req, collection, id) {
+  const record = collection.get(id);
+  return workspaceMatches(req, record) ? record : null;
+}
+
+async function createDatabaseSession(res, remember, role, identity) {
+  const expected = process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN || '';
+  const pool = getPool();
+  if (!pool || expected.length < 32) throw new Error('PostgreSQL and VICECLIPS_PRIVATE_ACCESS_TOKEN must be configured before creating an account session.');
+  const session = makeSessionValue(expected, remember, role, identity);
+  const cookieValue = session.value;
+  const tokenHash = crypto.createHash('sha256').update(cookieValue).digest();
+  await pool.query(
+    'INSERT INTO vc_sessions (user_id, token_hash, expires_at) VALUES ($1, $2, to_timestamp($3 / 1000.0))',
+    [identity.userId, tokenHash, session.expiresAt]
+  );
+  res.setHeader('Set-Cookie', sessionCookieHeader(cookieValue, remember));
+  res.setHeader('Cache-Control', 'no-store');
+  return session;
 }
 
 function tokenHash(value) {
