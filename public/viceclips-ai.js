@@ -191,6 +191,9 @@
     const sourceId=$('vcAiSource').value;
     refreshBrollSources();
     activeTranscript=null;activeTranscriptionId='';activeAnalysisId='';lastSuggestions=[];
+    $('vcAiGenerateDub').disabled=true;
+    $('vcAiDubStatus').textContent='Generate a transcript first.';
+    $('vcAiDubProgress').style.width='0%';
     $('vcAiTranscriptText').innerHTML='<div class="vc-empty">Checking for an existing transcript…</div>';
     $('vcAiWordCount').textContent='LOADING';
     $('vcAiFindHighlights').disabled=true;$('vcAiRender').disabled=true;
