@@ -2942,6 +2942,80 @@ app.delete('/api/calendar/posts/:id', privateApi, async (req, res) => {
   } catch (error) { apiError(res,error,400); }
 });
 
+
+app.post('/api/ai-broll/suggestions', privateApi, async (req, res) => {
+  const apiKey = groqApiKey();
+  if (!apiKey) return res.status(503).json({ error: 'AI B-roll suggestions need VICECLIPS_GROQ_API_KEY configured by the owner.' });
+  try {
+    const transcriptionId = String(req.body.transcriptionId || '');
+    const transcript = getWorkspaceRecord(req, transcriptionJobs, transcriptionId);
+    if (!transcript || transcript.status !== 'completed' || !transcript.words.length) {
+      throw new Error('Generate a transcript before requesting B-roll suggestions.');
+    }
+    const clipStart = Number(req.body.start);
+    const clipEnd = Number(req.body.end);
+    if (!Number.isFinite(clipStart) || !Number.isFinite(clipEnd) || clipStart < 0 || clipEnd <= clipStart ||
+        clipEnd > transcript.duration + 0.5 || clipEnd - clipStart > 180) {
+      throw new Error('Choose a valid clip range from the transcript.');
+    }
+    const excerpt = buildTimedTranscript(
+      transcript.words.filter(word => word.end > clipStart && word.start < clipEnd),
+      12
+    ).map(item => ({
+      start_seconds: Math.max(0,Math.round((item.start-clipStart)*10)/10),
+      end_seconds: Math.max(0,Math.round((item.end-clipStart)*10)/10),
+      text: item.text
+    }));
+    if (!excerpt.length) throw new Error('No timestamped speech was found in that clip range.');
+    const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method:'POST',
+      headers:{Authorization:'Bearer '+apiKey,'Content-Type':'application/json'},
+      body:JSON.stringify({
+        model:'openai/gpt-oss-20b',
+        temperature:0.35,
+        max_completion_tokens:1800,
+        response_format:{type:'json_object'},
+        messages:[
+          {
+            role:'system',
+            content:'You are a senior short-form video editor planning cutaway B-roll. Use only this timestamped transcript excerpt. Suggest 2 to 5 visual cutaways that reinforce what is being said and do not misrepresent it. Do not invent specific people, brands, places, events or evidence. Avoid suggesting stock clips that imply real footage of events that did not occur. Prefer generic illustrative shots, creator-owned gameplay, graphics, maps, close-ups, screen recordings or abstract visuals where appropriate. Each suggestion must fit completely inside the supplied clip duration. Return JSON only: {"suggestions":[{"at_seconds":0,"duration_seconds":3,"shot":"...","search_terms":["..."],"reason":"...","asset_type":"generic_illustration"}]}. Times are relative to the start of the supplied clip.'
+          },
+          {role:'user',content:JSON.stringify({clip_duration_seconds:Math.round((clipEnd-clipStart)*10)/10,transcript:excerpt})}
+        ]
+      }),
+      signal:AbortSignal.timeout(90000)
+    });
+    const raw=await response.text();
+    let data;
+    try{data=JSON.parse(raw);}catch{throw new Error('The B-roll planning model returned an invalid response.');}
+    if(!response.ok){
+      const message=data&&data.error&&data.error.message;
+      throw new Error(message||'AI B-roll planning failed ('+response.status+').');
+    }
+    const answer=data&&data.choices&&data.choices[0]&&data.choices[0].message&&data.choices[0].message.content;
+    let parsed;
+    try{parsed=typeof answer==='string'?JSON.parse(answer):answer;}catch{throw new Error('The AI B-roll response was not valid JSON.');}
+    const duration=clipEnd-clipStart;
+    const suggestions=[];
+    for(const item of Array.isArray(parsed&&parsed.suggestions)?parsed.suggestions:[]){
+      const at=Number(item&&item.at_seconds);
+      const length=Number(item&&item.duration_seconds);
+      if(!Number.isFinite(at)||!Number.isFinite(length)||at<0||length<1||length>12||at+length>duration+0.05)continue;
+      const terms=Array.isArray(item.search_terms)?item.search_terms.map(x=>String(x).trim().slice(0,60)).filter(Boolean).slice(0,5):[];
+      suggestions.push({
+        atSeconds:Math.round(at*10)/10,
+        durationSeconds:Math.round(length*10)/10,
+        shot:String(item.shot||'Illustrative cutaway').trim().slice(0,220),
+        searchTerms:terms,
+        reason:String(item.reason||'Supports the spoken point.').trim().slice(0,180),
+        assetType:String(item.asset_type||'generic_illustration').slice(0,36)
+      });
+      if(suggestions.length>=5)break;
+    }
+    res.json({suggestions,clipDuration:duration,mode:'planning-only'});
+  }catch(error){apiError(res,error,400);}
+});
+
 app.post('/api/social/copy', privateApi, async (req, res) => {
   const apiKey = groqApiKey();
   if (!apiKey) return res.status(503).json({ error: 'AI social copy is not configured. The owner must add VICECLIPS_GROQ_API_KEY to the hosting environment.' });
