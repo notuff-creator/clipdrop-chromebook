@@ -724,15 +724,42 @@
 
 
   const CALENDAR_KEY = 'vc-social-calendar-v1';
+  let calendarItemsCache = [];
+  let calendarUsesBackend = false;
+  let calendarRefreshToken = 0;
 
   function getCalendarItems() {
     return safeJson(localStorage.getItem(CALENDAR_KEY) || '[]', []).filter(item => item && item.id && item.scheduledAt);
   }
 
-  function renderCalendar() {
+  async function loadCalendarItems() {
+    const token = ++calendarRefreshToken;
+    try {
+      const data = await api('/api/calendar/posts','GET');
+      if (token !== calendarRefreshToken) return calendarItemsCache;
+      calendarUsesBackend = true;
+      calendarItemsCache = (Array.isArray(data.posts) ? data.posts : []).map(item => ({
+        id:String(item.id),
+        platform:String(item.platform),
+        caption:String(item.caption || ''),
+        scheduledAt:item.scheduledAt,
+        status:item.status === 'published' ? 'published' : 'planned',
+        createdAt:item.createdAt
+      }));
+    } catch {
+      if (token !== calendarRefreshToken) return calendarItemsCache;
+      calendarUsesBackend = false;
+      calendarItemsCache = getCalendarItems();
+    }
+    return calendarItemsCache;
+  }
+
+  async function renderCalendar() {
     const root = $('vcCalendarList');
     if (!root) return;
-    const items = getCalendarItems().sort((a,b) => new Date(a.scheduledAt) - new Date(b.scheduledAt));
+    root.innerHTML = '<div class="vc-empty">Loading your content calendar…</div>';
+    const items = (await loadCalendarItems()).slice().sort((a,b) => new Date(a.scheduledAt) - new Date(b.scheduledAt));
+    if (!root.isConnected) return;
     root.innerHTML = '';
     if (!items.length) {
       root.innerHTML = '<div class="vc-empty">Your planned posts will appear here.</div>';
@@ -751,7 +778,7 @@
       caption.textContent = item.caption;
       const status = document.createElement('span');
       status.className = 'vc-calendar-status' + (item.status === 'published' ? ' published' : '');
-      status.textContent = item.status === 'published' ? 'Published manually' : 'Planned';
+      status.textContent = item.status === 'published' ? 'Published manually' : 'Planned · not auto-published';
       main.append(platform,time,caption,status);
       const actions = document.createElement('div');
       actions.className = 'vc-calendar-actions';
@@ -760,39 +787,79 @@
       copy.addEventListener('click', () => copyText(item.caption));
       const mark = document.createElement('button');
       mark.type = 'button'; mark.className = 'vc-action secondary'; mark.textContent = item.status === 'published' ? 'Mark planned' : 'Mark published';
-      mark.addEventListener('click', () => {
-        const list = getCalendarItems(), found = list.find(x => x.id === item.id);
-        if (found) found.status = found.status === 'published' ? 'planned' : 'published';
-        localStorage.setItem(CALENDAR_KEY, JSON.stringify(list)); renderCalendar();
+      mark.addEventListener('click', async () => {
+        try {
+          if (calendarUsesBackend) {
+            await api('/api/calendar/posts/'+encodeURIComponent(item.id),'PATCH',{status:item.status === 'published' ? 'scheduled' : 'published'});
+          } else {
+            const list = getCalendarItems(), found = list.find(x => x.id === item.id);
+            if (found) found.status = found.status === 'published' ? 'planned' : 'published';
+            localStorage.setItem(CALENDAR_KEY,JSON.stringify(list));
+          }
+          await renderCalendar();
+        } catch(error) {
+          $('vcCalendarStatus').textContent = error.message || 'Could not update this calendar item.';
+        }
       });
       const remove = document.createElement('button');
       remove.type = 'button'; remove.className = 'vc-action secondary'; remove.textContent = 'Delete';
-      remove.addEventListener('click', () => {
-        localStorage.setItem(CALENDAR_KEY, JSON.stringify(getCalendarItems().filter(x => x.id !== item.id)));
-        renderCalendar();
+      remove.addEventListener('click', async () => {
+        try {
+          if (calendarUsesBackend) {
+            await api('/api/calendar/posts/'+encodeURIComponent(item.id),'DELETE');
+          } else {
+            localStorage.setItem(CALENDAR_KEY,JSON.stringify(getCalendarItems().filter(x => x.id !== item.id)));
+          }
+          await renderCalendar();
+        } catch(error) {
+          $('vcCalendarStatus').textContent = error.message || 'Could not delete this calendar item.';
+        }
       });
-      actions.append(copy,mark,remove); card.append(main,actions); root.appendChild(card);
+      actions.append(copy,mark,remove);
+      card.append(main,actions);
+      root.appendChild(card);
     });
   }
 
-  function saveCalendarPost() {
+  async function saveCalendarPost() {
     const caption = $('vcCalendarCaption').value.trim();
     const scheduledAt = $('vcCalendarDate').value;
     if (!caption) return $('vcCalendarStatus').textContent = 'Add a caption before scheduling.';
     if (!scheduledAt || !Number.isFinite(new Date(scheduledAt).getTime())) return $('vcCalendarStatus').textContent = 'Choose a valid date and time.';
-    const items = getCalendarItems();
-    items.push({
-      id: 'post-' + Date.now() + '-' + Math.random().toString(36).slice(2,7),
-      platform: $('vcCalendarPlatform').value,
-      scheduledAt: new Date(scheduledAt).toISOString(),
-      caption: caption.slice(0,2200),
-      status: 'planned',
-      createdAt: Date.now()
-    });
-    localStorage.setItem(CALENDAR_KEY, JSON.stringify(items.slice(-200)));
-    $('vcCalendarCaption').value = '';
-    $('vcCalendarStatus').textContent = 'Post added to this browser’s content calendar.';
-    renderCalendar();
+    const item = {
+      platform:$('vcCalendarPlatform').value,
+      scheduledAt:new Date(scheduledAt).toISOString(),
+      caption:caption.slice(0,2200)
+    };
+    const button=$('vcCalendarSave');
+    if(button){button.disabled=true;button.textContent='Saving…';}
+    try {
+      try {
+        const data = await api('/api/calendar/posts','POST',item);
+        if (data.post) {
+          calendarUsesBackend = true;
+          calendarItemsCache.push({
+            id:String(data.post.id),platform:data.post.platform,caption:data.post.caption,
+            scheduledAt:data.post.scheduledAt,status:'planned',createdAt:Date.now()
+          });
+          $('vcCalendarStatus').textContent = 'Post saved to your workspace calendar. ViceClips will not publish it automatically yet.';
+        } else throw new Error('The calendar did not return the saved post.');
+      } catch(error) {
+        calendarUsesBackend = false;
+        const items = getCalendarItems();
+        items.push({
+          id:'post-'+Date.now()+'-'+Math.random().toString(36).slice(2,7),
+          ...item,status:'planned',createdAt:Date.now()
+        });
+        localStorage.setItem(CALENDAR_KEY,JSON.stringify(items.slice(-200)));
+        calendarItemsCache = items.slice(-200);
+        $('vcCalendarStatus').textContent = 'Saved locally in this browser. Sign in with a PostgreSQL-backed account to sync across devices.';
+      }
+      $('vcCalendarCaption').value = '';
+      await renderCalendar();
+    } finally {
+      if(button){button.disabled=false;button.textContent='Add to calendar';}
+    }
   }
 
   function useGeneratedPostPack() {
