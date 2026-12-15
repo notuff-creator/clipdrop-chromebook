@@ -77,8 +77,7 @@
           '<div class="vc-field vc-ai-focus-field"><label for="vcAiFocus">MANUAL HORIZONTAL FOCUS <output id="vcAiFocusValue">50%</output></label><input id="vcAiFocus" type="range" min="0" max="100" step="1" value="50"></div>'+
           '<div class="vc-field vc-ai-thumbnail-field"><label for="vcAiThumbnailTitle">THUMBNAIL TITLE</label><input id="vcAiThumbnailTitle" maxlength="80" placeholder="Add a short title to your cover image"></div>'+
           '<div class="vc-field vc-ai-thumbnail-time"><label for="vcAiThumbnailTime">COVER FRAME · CLIP SECONDS</label><input id="vcAiThumbnailTime" type="number" min="0" step="0.1" placeholder="Auto · 42%"></div>'+
-          '<div class="vc-field vc-ai-thumbnail-style"><label for="vcAiThumbnailStyle">COVER STYLE</label><select id="vcAiThumbnailStyle"><option value="gaming">Gaming Impact</option><option value="podcast">Podcast</option><option value="neon">Neon</option><option value="clean">Clean</option><option value="minimal">Minimal</option></select></div>'+
-          '<div class="vc-field vc-ai-thumbnail-color"><label for="vcAiThumbnailColor">TITLE COLOUR</label><input id="vcAiThumbnailColor" type="color" value="#ffffff"></div>'+
+
           '<div class="vc-field vc-ai-brand-overlay"><label for="vcAiOverlayText">BRAND OVERLAY TEXT</label><input id="vcAiOverlayText" maxlength="100" placeholder="Optional channel tag"></div>'+
           '<div class="vc-field vc-ai-brand-color"><label for="vcAiOverlayColor">OVERLAY COLOUR</label><input id="vcAiOverlayColor" type="color" value="#ffffff"></div>'+
         '</div>'+
@@ -596,7 +595,6 @@
         sourceId,start,end,aspectRatio:$('vcAiRenderRatio').value,layout:'fill',
         audioEnhance:$('vcAiEnhanceSpeech').checked,focalX:Number($('vcAiFocus').value),smartReframe:$('vcAiSmartReframe').checked,
         thumbnailText:$('vcAiThumbnailTitle').value.trim(),thumbnailTime:$('vcAiThumbnailTime').value.trim()===''?null:Number($('vcAiThumbnailTime').value),
-        thumbnailStyle:$('vcAiThumbnailStyle').value,thumbnailColor:$('vcAiThumbnailColor').value,
         overlayText:$('vcAiOverlayText').value.trim(),overlayColor:$('vcAiOverlayColor').value,
         brollSourceId:$('vcAiBrollSource').value||'',brollSourceStart:Number($('vcAiBrollSourceStart').value)||0,
         brollAt:Number($('vcAiBrollAt').value)||0,brollDuration:Number($('vcAiBrollDuration').value)||6,
