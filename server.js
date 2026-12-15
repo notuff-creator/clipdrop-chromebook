@@ -20,6 +20,7 @@ const PORT = Number(process.env.PORT) || 10000;
 const ROOT = path.join(os.tmpdir(), 'viceclips-jobs');
 const jobs = new Map();
 const clips = new Map();
+const voiceoverAssets = new Map();
 const highlightJobs = new Map();
 const transcriptionJobs = new Map();
 const aiHighlightJobs = new Map();
@@ -287,6 +288,12 @@ function prune() {
     if (now - c.createdAt > TTL_MS && c.status !== 'processing') {
       if (c.dir) fsp.rm(c.dir, { recursive: true, force: true }).catch(() => {});
       clips.delete(id);
+    }
+  }
+  for (const [id, asset] of voiceoverAssets) {
+    if (now - asset.createdAt > TTL_MS) {
+      if (asset.dir) fsp.rm(asset.dir, { recursive: true, force: true }).catch(() => {});
+      voiceoverAssets.delete(id);
     }
   }
 }
@@ -662,6 +669,9 @@ app.get('/api/worker/next', windowsWorkerApi, (req, res) => {
       brollSourceStart: Number(clip.brollSourceStart) || 0,
       brollAt: Number(clip.brollAt) || 0,
       brollDuration: Number(clip.brollDuration) || 0,
+      voiceoverAssetId: clip.voiceoverAssetId || '',
+      voiceoverAt: Number(clip.voiceoverAt) || 0,
+      voiceoverVolume: Number.isFinite(clip.voiceoverVolume) ? clip.voiceoverVolume : 1,
       transcriptionId: clip.transcriptionId || '',
       captionStyle: clip.captionStyle || 'karaoke'
     } });
@@ -946,6 +956,17 @@ app.get('/api/worker/clips/:id/captions', windowsWorkerApi, (req, res) => {
   }));
 });
 
+
+
+app.get('/api/worker/clips/:id/voiceover-source', windowsWorkerApi, (req, res) => {
+  const clip = clips.get(req.params.id);
+  const asset = clip && clip.voiceoverAssetId ? voiceoverAssets.get(clip.voiceoverAssetId) : null;
+  if (!clip || clip.status !== 'processing' || clip.assignedWorkerId !== req.worker.id ||
+      !asset || !asset.filePath || !fs.existsSync(asset.filePath)) {
+    return res.status(404).json({ error: 'The selected voiceover WAV is no longer available.' });
+  }
+  sendInlineMedia(res, asset.filePath);
+});
 
 app.get('/api/worker/clips/:id/broll-source', windowsWorkerApi, (req, res) => {
   const clip = clips.get(req.params.id);
@@ -1518,6 +1539,19 @@ app.get('/api/transcriptions/:id', privateApi, (req, res) => {
 app.post('/api/ai-highlights', privateApi, async (req, res) => {
   try {
     if (!groqApiKey()) return res.status(503).json({ error: 'AI highlights are not configured. The owner must add VICECLIPS_GROQ_API_KEY to the hosting environment.' });
+    const voiceoverAssetId = String(req.body.voiceoverAssetId || '');
+    let voiceoverAt = 0;
+    let voiceoverVolume = 1;
+    if (voiceoverAssetId) {
+      const voiceoverAsset = voiceoverAssets.get(voiceoverAssetId);
+      if (!voiceoverAsset || !voiceoverAsset.filePath || Date.now() - voiceoverAsset.createdAt > TTL_MS) {
+        throw new Error('Choose a recently generated voiceover WAV segment.');
+      }
+      voiceoverAt = Number(req.body.voiceoverAt || 0);
+      voiceoverVolume = Number(req.body.voiceoverVolume === undefined ? 1 : req.body.voiceoverVolume);
+      if (!Number.isFinite(voiceoverAt) || voiceoverAt < 0 || voiceoverAt >= duration) throw new Error('Voiceover start must be inside the clip.');
+      if (!Number.isFinite(voiceoverVolume) || voiceoverVolume < 0 || voiceoverVolume > 2) throw new Error('Voiceover volume must be between 0 and 2.');
+    }
     const transcriptionId = String(req.body.transcriptionId || '');
     const transcription = transcriptionJobs.get(transcriptionId);
     if (!transcription || transcription.status !== 'completed' || !transcription.words.length) {
@@ -1639,6 +1673,48 @@ app.post('/api/voiceovers', privateApi, async (req, res) => {
   }
 });
 
+
+app.post('/api/voiceover-assets', privateApi, async (req, res) => {
+  const expectedBytes = Number(req.get('Content-Length'));
+  if (!Number.isSafeInteger(expectedBytes) || expectedBytes < 128 || expectedBytes > 15 * 1024 * 1024) {
+    return res.status(413).json({ error: 'A voiceover WAV file must be between 128 bytes and 15 MB.' });
+  }
+  const contentType = String(req.get('Content-Type') || '').toLowerCase().split(';')[0].trim();
+  if (!['audio/wav','audio/x-wav','application/octet-stream'].includes(contentType)) {
+    return res.status(415).json({ error: 'Upload a WAV voiceover file.' });
+  }
+  const id = crypto.randomUUID();
+  const dir = path.join(ROOT, 'voiceover-' + id);
+  const target = path.join(dir, 'voiceover.wav');
+  await fsp.mkdir(dir, { recursive: true });
+  let received = 0;
+  const chunks = [];
+  const limiter = new Transform({
+    transform(chunk, _encoding, callback) {
+      received += chunk.length;
+      if (received > expectedBytes || received > 15 * 1024 * 1024) return callback(new Error('Voiceover upload exceeded its size limit.'));
+      chunks.push(chunk);
+      callback();
+    }
+  });
+  try {
+    await pipeline(req, limiter);
+    if (received !== expectedBytes) throw new Error('Voiceover upload size did not match Content-Length.');
+    const buffer = Buffer.concat(chunks);
+    if (buffer.toString('ascii',0,4) !== 'RIFF' || buffer.toString('ascii',8,12) !== 'WAVE') {
+      throw new Error('The uploaded file is not a valid WAV audio file.');
+    }
+    await fsp.writeFile(target, buffer, { flag: 'wx' });
+    const displayName = cleanUploadFilename(req.get('X-ViceClips-Filename') || 'voiceover.wav');
+    const asset = { id, dir, filePath: target, filename: displayName, bytes: received, createdAt: Date.now() };
+    voiceoverAssets.set(id, asset);
+    res.status(201).json({ id, filename: displayName, bytes: received, expiresInSeconds: Math.floor(TTL_MS / 1000) });
+  } catch (error) {
+    await fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
+    apiError(res, error, 400);
+  }
+});
+
 app.post('/api/clip', privateApi, async (req, res) => {
   try {
     const sourceId = String(req.body.sourceId || '');
@@ -1697,7 +1773,7 @@ app.post('/api/clip', privateApi, async (req, res) => {
     await fsp.mkdir(dir, { recursive: true });
     const clip = {
       id, dir, sourceId, start, end, duration, aspectRatio, layout,
-      overlayText, overlayColor, audioEnhance, focalX, smartReframe, brollSourceId, brollSourceStart, brollAt, brollDuration, transcriptionId, captionStyle,
+      overlayText, overlayColor, audioEnhance, focalX, smartReframe, brollSourceId, brollSourceStart, brollAt, brollDuration, voiceoverAssetId, voiceoverAt, voiceoverVolume, transcriptionId, captionStyle,
       status: 'queued', progress: 0,
       message: onlineWindowsWorkers().length
         ? 'Queued for local Windows rendering'
@@ -1758,6 +1834,7 @@ if (require.main === module) {
 }
 app.locals.jobs = jobs;
 app.locals.clips = clips;
+app.locals.voiceoverAssets = voiceoverAssets;
 app.locals.highlightJobs = highlightJobs;
 app.locals.transcriptionJobs = transcriptionJobs;
 app.locals.aiHighlightJobs = aiHighlightJobs;
