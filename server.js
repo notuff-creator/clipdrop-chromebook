@@ -1536,6 +1536,93 @@ app.get('/api/ai-highlights/:id', privateApi, (req, res) => {
   });
 });
 
+
+function splitSpeechText(value, limit = 180) {
+  const words = String(value || '').trim().split(/\s+/).filter(Boolean);
+  const chunks = [];
+  let current = '';
+  for (const word of words) {
+    if (word.length > limit) throw new Error('A word in the voiceover text is too long to synthesize.');
+    const candidate = current ? current + ' ' + word : word;
+    if (candidate.length > limit && current) {
+      chunks.push(current);
+      current = word;
+    } else current = candidate;
+  }
+  if (current) chunks.push(current);
+  return chunks;
+}
+
+app.post('/api/voiceovers', privateApi, async (req, res) => {
+  const apiKey = groqApiKey();
+  if (!apiKey) return res.status(503).json({ error: 'Voiceover AI is not configured. The owner must add VICECLIPS_GROQ_API_KEY to the hosting environment.' });
+  try {
+    const originalText = String(req.body.text || '').trim().slice(0, 800);
+    if (!originalText) throw new Error('Enter narration text first.');
+    const language = String(req.body.language || 'en').toLowerCase();
+    if (!['en', 'ar'].includes(language)) throw new Error('Choose English or Arabic (Saudi) voice output.');
+    const englishVoices = ['autumn','diana','hannah','austin','daniel','troy'];
+    const arabicVoices = ['abdullah','fahad','sultan','lulwa','noura','aisha'];
+    const allowedVoices = language === 'ar' ? arabicVoices : englishVoices;
+    const voice = String(req.body.voice || (language === 'ar' ? 'noura' : 'hannah')).toLowerCase();
+    if (!allowedVoices.includes(voice)) throw new Error('Choose a voice supported for the selected language.');
+    let outputText = originalText;
+    const shouldTranslate = req.body.translate === true;
+    if (shouldTranslate) {
+      const translateResponse = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: 'openai/gpt-oss-20b',
+          temperature: 0.1,
+          max_completion_tokens: 1200,
+          response_format: { type: 'json_object' },
+          messages: [
+            { role: 'system', content: 'Translate the supplied narration faithfully into ' + (language === 'ar' ? 'Saudi Arabic' : 'natural English') + '. Preserve names, numbers, tone and meaning. Return JSON only as {"translated_text":"..."}.' },
+            { role: 'user', content: originalText }
+          ]
+        }),
+        signal: AbortSignal.timeout(90000)
+      });
+      const raw = await translateResponse.text();
+      let data;
+      try { data = JSON.parse(raw); } catch { throw new Error('The translation service returned an invalid response.'); }
+      if (!translateResponse.ok) {
+        const message = data && data.error && data.error.message;
+        throw new Error(message || 'The translation request failed (' + translateResponse.status + ').');
+      }
+      const answer = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+      let translated;
+      try { translated = typeof answer === 'string' ? JSON.parse(answer) : answer; }
+      catch { throw new Error('The translation model did not return valid JSON.'); }
+      outputText = String(translated && translated.translated_text || '').trim().slice(0, 1200);
+      if (!outputText) throw new Error('The translation model returned empty text.');
+    }
+    const chunks = splitSpeechText(outputText, 180);
+    if (chunks.length > 5) throw new Error('Voiceover text is too long. Use 800 characters or fewer.');
+    const model = language === 'ar' ? 'canopylabs/orpheus-arabic-saudi' : 'canopylabs/orpheus-v1-english';
+    const audioChunks = [];
+    for (let index = 0; index < chunks.length; index++) {
+      const speechResponse = await fetch('https://api.groq.com/openai/v1/audio/speech', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model, input: chunks[index], voice, response_format: 'wav' }),
+        signal: AbortSignal.timeout(90000)
+      });
+      if (!speechResponse.ok) {
+        const message = await speechResponse.text();
+        throw new Error('Voice generation failed for segment ' + (index + 1) + ': ' + message.slice(0, 220));
+      }
+      const audio = Buffer.from(await speechResponse.arrayBuffer());
+      if (audio.length < 100 || audio.length > 12 * 1024 * 1024) throw new Error('The generated voice segment had an invalid size.');
+      audioChunks.push({ index, text: chunks[index], audioBase64: audio.toString('base64') });
+    }
+    res.json({ originalText, outputText, language, voice, model, format: 'wav', chunks: audioChunks });
+  } catch (error) {
+    apiError(res, error, 400);
+  }
+});
+
 app.post('/api/clip', privateApi, async (req, res) => {
   try {
     const sourceId = String(req.body.sourceId || '');
