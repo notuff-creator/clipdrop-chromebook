@@ -39,7 +39,7 @@ test('escapes XML values and creates portable relink references', () => {
     {filename:'A & B.mp4',start:0,end:10,duration:10,aspectRatio:'16:9'},
     {filename:'A & B.mp4'}
   );
-  assert.match(xml,/A &amp; B\\.mp4/);
+  assert.ok(xml.includes('A &amp; B.mp4'));
   assert.equal(mediaReference('hello world.mp4'),'file:///ViceClips_Relink/hello%20world.mp4');
   assert.equal(seconds(2.5),'2.5s');
   assert.throws(()=>seconds(-1),/invalid time/);
