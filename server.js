@@ -914,7 +914,7 @@ app.get('/api/worker/next', windowsWorkerApi, (req, res) => {
 });
 
 app.get('/api/worker/highlights/:id/source', windowsWorkerApi, (req, res) => {
-  const task = highlightJobs.get(req.params.id);
+  const task = getWorkspaceRecord(req, highlightJobs, req.params.id);
   const source = task && jobs.get(task.sourceId);
   if (!task || task.status !== 'processing' || task.assignedWorkerId !== req.worker.id ||
       !source || source.status !== 'completed' || !source.filePath) {
@@ -979,7 +979,7 @@ app.post('/api/worker/highlights/:id/fail', windowsWorkerApi, (req, res) => {
 
 
 app.get('/api/worker/transcriptions/:id/source', windowsWorkerApi, (req, res) => {
-  const task = transcriptionJobs.get(req.params.id);
+  const task = getWorkspaceRecord(req, transcriptionJobs, req.params.id);
   const source = task && jobs.get(task.sourceId);
   if (!task || task.status !== 'processing' || task.assignedWorkerId !== req.worker.id ||
       !source || source.status !== 'completed' || !source.filePath) {
@@ -1393,7 +1393,7 @@ app.post('/api/imports', privateApi, async (req, res) => {
   } catch (error) { apiError(res,error,400); }
 });
 app.put('/api/imports/:id/chunk', privateApi, async (req, res) => {
-  const session = uploadSessions.get(req.params.id);
+  const session = getWorkspaceRecord(req, uploadSessions, req.params.id);
   if (!session) return res.status(404).json({error:'Upload session not found or expired. Start the import again.'});
   const offset = Number(req.get('X-ViceClips-Upload-Offset'));
   const chunkBytes = Number(req.get('Content-Length'));
@@ -1573,7 +1573,7 @@ app.post('/api/download',privateApi,async(req,res) => {
   } catch(e) { apiError(res,e,400); }
 });
 app.get('/api/status/:id',privateApi,(req,res) => {
-  const j = jobs.get(req.params.id);
+  const j = getWorkspaceRecord(req, jobs, req.params.id);
   if (!j) return res.status(404).json({error:'Download job not found or expired.'});
   res.json(publicJob(j));
 });
@@ -1615,7 +1615,7 @@ app.post('/api/highlights', privateApi, async (req, res) => {
   try {
     if (req.body.rightsConfirmed !== true) throw new Error('Confirm that you own this source or have permission to analyze and edit it.');
     const sourceId = String(req.body.sourceId || '');
-    const source = jobs.get(sourceId);
+    const source = getWorkspaceRecord(req, jobs, sourceId);
     if (!source || source.status !== 'completed' || !source.filePath || source.audioOnly) {
       throw new Error('Choose a completed video source first.');
     }
@@ -1740,7 +1740,7 @@ app.post('/api/transcriptions', privateApi, async (req, res) => {
     const language = String(req.body.language || '').trim().toLowerCase();
     if (language && !/^[a-z]{2,3}$/.test(language)) throw new Error('Choose a valid language code.');
     const existing = [...transcriptionJobs.values()].find(item =>
-      item.sourceId === sourceId && ['queued', 'processing', 'completed'].includes(item.status) && Date.now() - item.createdAt < TTL_MS
+      item.sourceId === sourceId && workspaceMatches(req, item) && ['queued', 'processing', 'completed'].includes(item.status) && Date.now() - item.createdAt < TTL_MS
     );
     if (existing && existing.status !== 'failed') {
       return res.status(200).json({ id: existing.id, status: existing.status, reused: true });
@@ -1773,7 +1773,7 @@ app.post('/api/ai-highlights', privateApi, async (req, res) => {
   try {
     if (!groqApiKey()) return res.status(503).json({ error: 'AI highlights are not configured. The owner must add VICECLIPS_GROQ_API_KEY to the hosting environment.' });
     const transcriptionId = String(req.body.transcriptionId || '');
-    const transcription = transcriptionJobs.get(transcriptionId);
+    const transcription = getWorkspaceRecord(req, transcriptionJobs, transcriptionId);
     if (!transcription || transcription.status !== 'completed' || !transcription.words.length) {
       throw new Error('Generate a transcript for this video before asking AI to find highlights.');
     }
@@ -1797,7 +1797,7 @@ app.post('/api/ai-highlights', privateApi, async (req, res) => {
 });
 
 app.get('/api/ai-highlights/:id', privateApi, (req, res) => {
-  const task = aiHighlightJobs.get(req.params.id);
+  const task = getWorkspaceRecord(req, aiHighlightJobs, req.params.id);
   if (!task) return res.status(404).json({ error: 'AI highlight analysis not found or expired.' });
   res.json({
     id: task.id, transcriptionId: task.transcriptionId, status: task.status,
@@ -2025,7 +2025,7 @@ app.post('/api/clip', privateApi, async (req, res) => {
     let brollAt = 0;
     let brollDuration = 0;
     if (brollSourceId) {
-      const brollSource = jobs.get(brollSourceId);
+      const brollSource = getWorkspaceRecord(req, jobs, brollSourceId);
       if (!brollSource || brollSource.status !== 'completed' || !brollSource.filePath || brollSource.audioOnly) {
         throw new Error('Choose a completed video source for B-roll.');
       }
@@ -2043,7 +2043,7 @@ app.post('/api/clip', privateApi, async (req, res) => {
     let voiceoverAt = 0;
     let voiceoverVolume = 1;
     if (voiceoverAssetId) {
-      const voiceoverAsset = voiceoverAssets.get(voiceoverAssetId);
+      const voiceoverAsset = getWorkspaceRecord(req, voiceoverAssets, voiceoverAssetId);
       if (!voiceoverAsset || !voiceoverAsset.filePath || Date.now() - voiceoverAsset.createdAt > TTL_MS) {
         throw new Error('Choose a recently generated voiceover WAV segment.');
       }
@@ -2056,7 +2056,7 @@ app.post('/api/clip', privateApi, async (req, res) => {
     const captionStyle = String(req.body.captionStyle || 'karaoke').toLowerCase();
     if (!['karaoke', 'bold', 'clean'].includes(captionStyle)) throw new Error('Choose a supported caption style.');
     if (transcriptionId) {
-      const transcript = transcriptionJobs.get(transcriptionId);
+      const transcript = getWorkspaceRecord(req, transcriptionJobs, transcriptionId);
       if (!transcript || transcript.status !== 'completed' || transcript.sourceId !== sourceId || !transcript.words.length) {
         throw new Error('Choose a completed transcript for this exact source video.');
       }
@@ -2081,7 +2081,7 @@ app.post('/api/clip', privateApi, async (req, res) => {
   }
 });
 app.get('/api/clip/:id',privateApi,(req,res) => {
-  const c = clips.get(req.params.id);
+  const c = getWorkspaceRecord(req, clips, req.params.id);
   if (!c) return res.status(404).json({error:'Clip job not found or expired.'});
   res.json({id:c.id,status:c.status,progress:c.progress,message:c.message,error:c.error || null,filename:c.filename,aspectRatio:c.aspectRatio || '9:16',captionsEnabled:!!c.transcriptionId});
 });
@@ -2966,7 +2966,7 @@ app.put('/api/import', privateApi, async (req, res) => {
     temporary = null;
     const now = Date.now();
     const job = {
-      id, dir, url:'Uploaded from this device', engine:'upload', sourceKind:'upload',
+      id, dir, url:'Uploaded from this device', engine:'upload', sourceKind:'upload', workspaceId:req.workspaceId || 'legacy-shared',
       mode:'video', audioOnly:false, quality:'source', format:extension,
       status:'completed', progress:100, title:filename, filename, filePath:target,
       message:'Imported and ready to edit', stage:'Completed', createdAt:now, finishedAt:now
