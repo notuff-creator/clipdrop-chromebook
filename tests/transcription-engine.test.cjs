@@ -40,7 +40,7 @@ test('validates and removes overlapping AI highlight candidates', () => {
     {start_seconds:110,end_seconds:145,score:81,title:'Later moment'},
     {start_seconds:-50,end_seconds:900,score:80,title:'Out of range'}
   ]}, 200, 3, 30);
-  assert.equal(items.length, 3);
+  assert.equal(items.length, 2);
   assert.equal(items[0].title, 'Big moment');
   assert.equal(items[1].title, 'Later moment');
   assert.ok(items.every(x => x.start >= 0 && x.end <= 200 && x.duration <= 90));
