@@ -774,8 +774,10 @@ test('finished clips can export a workspace-scoped FCPXML timeline', async () =>
     voiceoverAssetId:voiceId,voiceoverAt:3
   });
   try {
+    const statusResponse=await call('/api/clip/'+clipId,{headers:auth()});
+    assert.equal(statusResponse.status,200,await statusResponse.clone().text());
     const response=await call('/api/clip/'+clipId+'/edit-xml',{headers:auth()});
-    assert.equal(response.status,200);
+    assert.equal(response.status,200,await response.clone().text());
     assert.ok((response.headers.get('content-type') || '').includes('application/xml'));
     const xml=await response.text();
     assert.match(xml,/<fcpxml version="1.10">/);
@@ -789,4 +791,32 @@ test('finished clips can export a workspace-scoped FCPXML timeline', async () =>
     app.locals.voiceoverAssets.delete(voiceId);
     fs.rmSync(dir,{recursive:true,force:true});
   }
+});
+
+
+test('Team Workspace and developer APIs require an email account and workspace database', async () => {
+  const team=await call('/api/team',{headers:auth()});
+  assert.equal(team.status,403);
+  assert.match((await team.json()).error,/email account/i);
+
+  const invite=await call('/api/team/invites',{
+    method:'POST',
+    headers:auth({'Content-Type':'application/json'}),
+    body:JSON.stringify({email:'person@example.com',role:'editor'})
+  });
+  assert.equal(invite.status,403);
+
+  const apiKeys=await call('/api/developer/keys',{headers:auth()});
+  assert.equal(apiKeys.status,403);
+});
+
+test('REST API and MCP endpoints reject requests without a scoped API key', async () => {
+  const rest=await call('/api/v1/jobs');
+  assert.equal(rest.status,401);
+  const mcp=await call('/mcp',{
+    method:'POST',
+    headers:{'Content-Type':'application/json','Accept':'application/json, text/event-stream','MCP-Protocol-Version':'2026-07-28','Mcp-Method':'tools/list'},
+    body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list',params:{}})
+  });
+  assert.equal(mcp.status,401);
 });
