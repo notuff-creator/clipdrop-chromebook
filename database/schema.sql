@@ -36,6 +36,22 @@ CREATE TABLE IF NOT EXISTS vc_workspace_members (
 );
 CREATE INDEX IF NOT EXISTS vc_workspace_members_user_idx ON vc_workspace_members(user_id);
 
+CREATE TABLE IF NOT EXISTS vc_api_keys (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  workspace_id UUID NOT NULL REFERENCES vc_workspaces(id) ON DELETE CASCADE,
+  created_by UUID REFERENCES vc_users(id) ON DELETE SET NULL,
+  label TEXT NOT NULL DEFAULT 'API key',
+  key_prefix TEXT NOT NULL,
+  token_hash BYTEA NOT NULL UNIQUE,
+  scopes TEXT[] NOT NULL DEFAULT ARRAY['workspace:read','jobs:read','clips:read']::TEXT[],
+  expires_at TIMESTAMPTZ,
+  last_used_at TIMESTAMPTZ,
+  revoked_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS vc_api_keys_workspace_idx ON vc_api_keys(workspace_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS vc_api_keys_active_idx ON vc_api_keys(workspace_id, revoked_at) WHERE revoked_at IS NULL;
+
 CREATE TABLE IF NOT EXISTS vc_workspace_invites (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   workspace_id UUID NOT NULL REFERENCES vc_workspaces(id) ON DELETE CASCADE,
