@@ -95,6 +95,18 @@ The Brand Kit saves a channel name, tagline, default overlay and text colour in 
 
 Social Studio creates editable titles, descriptions and hashtags for TikTok, YouTube Shorts and Instagram Reels. Its Hook Lab offers three editable opening-line drafts. These are local writing templates, not generative AI. Publishing, social account OAuth, scheduling and platform analytics are not connected yet.
 
+## Clip Vault and Platform Packs
+
+The creator workflow add-on adds:
+
+- **Saved Moments:** bookmark timestamp ranges suggested by Smart Highlights. Moment bookmarks are stored in the current browser's local storage.
+- **Quick Render:** send one suggested moment directly to the existing Windows-host FFmpeg renderer without manually entering the in/out points in Clip Studio.
+- **One Moment, Every Format:** select saved moments and create 9:16 vertical, 1:1 square, and 16:9 widescreen versions in one batch. Batch jobs are submitted sequentially because the current Windows host processes one task at a time.
+- **Recent Exports:** preview and download completed render jobs from the current browser workspace while the backend still retains them.
+- **Export Recipes:** save and reuse aspect ratio, framing, audio normalization, and Brand Kit overlay defaults in the current browser.
+
+The Clip Vault is a workflow enhancement over the existing render API. It does not add a new AI model. Saved moments, export history, and recipes are browser-local and are not yet synced between devices or isolated by customer account. Rendered files still use the existing temporary backend storage and can disappear after cleanup or a service restart.
+
 ## Limitations
 
 - This starter now has a visual scene-change highlight beta and Windows-host clip rendering, but it does not yet include transcript-aware or multimodal AI highlight selection.
