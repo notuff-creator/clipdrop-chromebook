@@ -497,3 +497,74 @@ test('source and rendered-clip previews stream inline with HTTP byte ranges', as
     fs.rmSync(dir, {recursive:true,force:true});
   }
 });
+
+
+test('AI Studio routes are served and show provider readiness without exposing a key', async () => {
+  const [scriptResponse, styleResponse, readinessResponse] = await Promise.all([
+    call('/viceclips-ai.js'),
+    call('/viceclips-ai.css'),
+    call('/api/ai/status', {headers:auth()})
+  ]);
+  assert.equal(scriptResponse.status, 200);
+  assert.equal(styleResponse.status, 200);
+  const script = await scriptResponse.text();
+  assert.match(script, /Generate transcript/);
+  assert.match(script, /B-roll video/);
+  assert.match(script, /Voiceover/);
+  const readiness = await readinessResponse.json();
+  assert.equal(readinessResponse.status, 200);
+  assert.equal(readiness.groqConfigured, false);
+  assert.equal(Object.hasOwn(readiness, 'apiKey'), false);
+});
+
+test('AI endpoints fail with a clear configuration message when Groq is not configured', async () => {
+  const previousGroq = process.env.VICECLIPS_GROQ_API_KEY;
+  const previousGeneric = process.env.GROQ_API_KEY;
+  delete process.env.VICECLIPS_GROQ_API_KEY;
+  delete process.env.GROQ_API_KEY;
+  try {
+    const transcription = await call('/api/transcriptions', {
+      method:'POST',
+      headers:auth({'Content-Type':'application/json'}),
+      body:JSON.stringify({sourceId:'missing-source',rightsConfirmed:true})
+    });
+    assert.equal(transcription.status, 503);
+    assert.match((await transcription.json()).error, /VICECLIPS_GROQ_API_KEY/);
+
+    const highlights = await call('/api/ai-highlights', {
+      method:'POST',
+      headers:auth({'Content-Type':'application/json'}),
+      body:JSON.stringify({transcriptionId:'missing-transcript'})
+    });
+    assert.equal(highlights.status, 503);
+    assert.match((await highlights.json()).error, /VICECLIPS_GROQ_API_KEY/);
+
+    const voiceover = await call('/api/voiceovers', {
+      method:'POST',
+      headers:auth({'Content-Type':'application/json'}),
+      body:JSON.stringify({text:'Hello world',language:'en',voice:'hannah'})
+    });
+    assert.equal(voiceover.status, 503);
+    assert.match((await voiceover.json()).error, /VICECLIPS_GROQ_API_KEY/);
+  } finally {
+    if (previousGroq === undefined) delete process.env.VICECLIPS_GROQ_API_KEY;
+    else process.env.VICECLIPS_GROQ_API_KEY = previousGroq;
+    if (previousGeneric === undefined) delete process.env.GROQ_API_KEY;
+    else process.env.GROQ_API_KEY = previousGeneric;
+  }
+});
+
+test('AI clip and B-roll UI exposes controls while preserving the existing manual editor', async () => {
+  const [aiScript, extrasScript, workerScript] = await Promise.all([
+    (await call('/viceclips-ai.js')).text(),
+    (await call('/viceclips-extras.js')).text(),
+    fs.promises.readFile(path.join(root,'public','Start-ViceClips-Worker.ps1'),'utf8')
+  ]);
+  assert.match(aiScript,/vcAiSmartReframe/);
+  assert.match(aiScript,/vcAiBrollSource/);
+  assert.match(aiScript,/vcAiBrollDuration/);
+  assert.match(aiScript,/vcAiGenerateVoice/);
+  assert.match(extrasScript,/Content Calendar/);
+  assert.match(workerScript,/broll-source/);
+  assert.match(workerScript,/filter_complex/);
+});
