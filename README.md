@@ -147,9 +147,27 @@ After deploying a version that changes `public/Start-ViceClips-Worker.ps1`, down
 
 When `DATABASE_URL` is configured, ViceClips enables email/password registration and sign-in backed by PostgreSQL. New accounts receive their own workspace, workspace membership, a signed database-backed session and **100 trial credits**. Account requests check the session against the workspace membership and media/job records carry a workspace ID. The original owner/customer access-code route remains available for the private owner workspace and legacy testing.
 
-The schema in `database/schema.sql` includes users, workspaces, roles, sessions, projects, media assets, jobs, brand kits, subscriptions, credit balances and ledger entries, social connections, planned posts and billing events.
+The schema in `database/schema.sql` includes users, workspaces, roles, sessions, workspace invitations, scoped API keys, projects, media assets, jobs, brand kits, subscriptions, credit balances and ledger entries, social connections, planned posts and billing events.
 
-**Important:** accounts and workspace checks are now connected, but the media/job maps and the files themselves are still held in memory and temporary server storage. A restart can lose active jobs and temporary uploads/exports. This is not yet durable cloud project storage or a complete production SaaS deployment.
+**Important:** accounts, membership checks and workspace-scoped access are connected, but the media/job maps and the files themselves are still held in memory and temporary server storage. A restart can lose active jobs and temporary uploads/exports. This is not yet durable cloud project storage or a complete production SaaS deployment.
+
+## Team Workspace, REST API and MCP
+
+With `DATABASE_URL` configured, **Team Workspace** supports workspace switching, member listings, role-based access, email-bound invitations and member removal. Owners/admins can invite an Editor or Viewer by generating a one-time invitation code tied to the invited email address. The invited person signs in with that exact email and accepts the code inside ViceClips. Codes expire after seven days. No email delivery service is configured yet, so the code must be copied and sent manually.
+
+The **Developer API & MCP** panel lets a workspace owner/admin create scoped API keys. The full key is displayed only once; the database stores a SHA-256 hash. Keys can be revoked and can be restricted to workspace read, jobs read/write, clips read/write, AI tools and timeline export.
+
+REST endpoints use `Authorization: Bearer vc_live_...`:
+
+- `GET /api/v1/workspace`, `GET /api/v1/jobs`, `GET /api/v1/jobs/:id`
+- `POST /api/v1/downloads` (requires `rightsConfirmed: true`)
+- `GET /api/v1/clips`, `POST /api/v1/clips`, `GET /api/v1/clips/:id`
+- `GET /api/v1/clips/:id/timeline.fcpxml`
+
+The MCP endpoint is `POST /mcp`. It implements the current Streamable HTTP request shape for protocol version `2026-07-28`, with JSON-RPC tools for workspace information, job status, video download submission, clip rendering, transcript generation, AI highlight analysis and FCPXML export. MCP requests require an API key, the protocol/method metadata headers and a valid Origin when one is supplied. See the Team Workspace page for the endpoint and connection example.
+
+The owner Windows worker still performs media processing locally. API and MCP jobs use that same shared worker queue; they do not create a separate cloud render capacity.
+
 
 ## Billing and credit configuration
 
@@ -179,8 +197,9 @@ The Content Calendar is a browser-local planner, not an automatic publisher. Soc
 - Customer-provided B-roll picture-in-picture is supported; stock-footage search and AI-generated B-roll are not implemented.
 - Generated English/Saudi Arabic voiceovers can be mixed into final clip audio. Full multilingual dubbing aligned to each original speaker and an advanced multitrack editor remain future work.
 - The Content Calendar is local-only. Social account connections, automatic publishing and performance analytics remain future work.
+- FCPXML project export includes source trims and any connected B-roll/voiceover edit tracks. The XML uses relink placeholders; the source files must still be available and relinked in Final Cut Pro or another compatible editor.
 - Jobs, queue state and media files are not durable across service restarts. Add persistent job recovery and object storage before public paid launch.
-- Email verification, password reset, team invitations and full member-management UI are not yet implemented.
+- Email verification and password reset are not yet implemented. Team invitations, role-based membership management and scoped API key revocation are available, but invitations are shared manually until email delivery is configured.
 - The owner Windows PC must remain powered on, signed in and connected to the internet. Only one worker processes its tasks at a time.
 - Some URLs can fail because a platform changes its extractor, requires sign-in/DRM/subscription, or blocks the worker network. ViceClips does not bypass DRM or platform access controls.
 - Use only videos you own or are authorized to download, analyze, edit and publish. A rights checkbox or creator credit does not create permission.
