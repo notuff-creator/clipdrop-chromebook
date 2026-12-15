@@ -893,7 +893,11 @@ app.post('/api/accounts/register', async (req, res) => {
         'INSERT INTO vc_workspace_members (workspace_id, user_id, role, joined_at) VALUES ($1, $2, $3, now())',
         [workspace.id, user.id, 'owner']
       );
-      await client.query('INSERT INTO vc_credit_accounts (workspace_id, balance) VALUES ($1, 0)', [workspace.id]);
+      await client.query('INSERT INTO vc_credit_accounts (workspace_id, balance) VALUES ($1, 100)', [workspace.id]);
+      await client.query(
+        'INSERT INTO vc_credit_ledger (workspace_id,delta,reason,idempotency_key,metadata) VALUES ($1,100,$2,$3,$4::jsonb)',
+        [workspace.id,'New account trial credits','trial-signup-'+workspace.id,JSON.stringify({source:'account_registration'})]
+      );
       await client.query('COMMIT');
     } catch (error) {
       await client.query('ROLLBACK').catch(() => {});
