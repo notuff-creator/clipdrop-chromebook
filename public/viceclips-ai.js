@@ -869,6 +869,7 @@
       window.dispatchEvent(new Event('viceclips:audio-assets-updated'));
       $('vcAiVoiceTrack').value=asset.id;
       $('vcAiVoiceAt').value=0;
+      updateTimeline();
       $('vcAiVoiceVolume').value='1';
       const root=$('vcAiDubPreview');root.innerHTML='';
       const heading=document.createElement('b');heading.textContent='Dubbed '+languageName+' track ready';
@@ -969,6 +970,7 @@
           useTrack.addEventListener('click',()=>{
             $('vcAiVoiceTrack').value=asset.id;
             $('vcAiVoiceAt').value=0;
+            updateTimeline();
             notify('Voiceover added to the next clip render. It will be mixed with the original audio.');
           });
           $('vcAiVoiceStatus').textContent='Generated '+(index+1)+' of '+data.chunks.length+' voice segment(s) and saved a temporary audio track.';
