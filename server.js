@@ -506,12 +506,34 @@ function startJob(job) {
 app.get('/api/health',(_req,res) => res.json({ok:true,service:'ViceClips',version:'1.3.0',downloader:'yt-dlp',smartHighlightScan:'scene-activity-beta',ffmpeg:fs.existsSync(process.env.FFMPEG_PATH || '/usr/bin/ffmpeg'),ytdlp:fs.existsSync(process.env.YTDLP_PATH || '/opt/viceclips-venv/bin/yt-dlp'),deno:fs.existsSync(process.env.DENO_PATH || '/opt/viceclips-tools/deno'),privateApiConfigured:(process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN || '').length >= 32}));
 app.get('/api/config',(_req,res) => res.json({service:'ViceClips',version:'1.3.0',downloader:'yt-dlp',smartHighlightScan:'scene-activity-beta',privateApiConfigured:(process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN || '').length >= 32,ytdlpConfigured:fs.existsSync(process.env.YTDLP_PATH || '/opt/viceclips-venv/bin/yt-dlp'),denoConfigured:fs.existsSync(process.env.DENO_PATH || '/opt/viceclips-tools/deno')}));
 
-app.get('/api/session',(req,res) => {
+app.get('/api/session', async (req,res) => {
   const expected = process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN || '';
   const inviteCode = process.env.VICECLIPS_GUEST_ACCESS_CODE || '';
   const parsedSession = readSession(req, expected);
-  const session = parsedSession && parsedSession.role !== 'legacy' ? parsedSession : null;
+  let session = parsedSession && parsedSession.role !== 'legacy' ? parsedSession : null;
   if (parsedSession && parsedSession.role === 'legacy') clearSessionCookie(res);
+  if (session && session.userId && session.workspaceId) {
+    try {
+      const pool = getPool();
+      if (!pool) session = null;
+      else {
+        const cookieValue = getCookie(req, SESSION_COOKIE);
+        const tokenHash = crypto.createHash('sha256').update(cookieValue).digest();
+        const active = await pool.query(
+          'SELECT 1 FROM vc_sessions s JOIN vc_workspace_members m ON m.user_id = s.user_id WHERE s.token_hash = $1 AND s.user_id = $2 AND m.workspace_id = $3 AND s.expires_at > now() LIMIT 1',
+          [tokenHash, session.userId, session.workspaceId]
+        );
+        if (!active.rows.length) {
+          session = null;
+          clearSessionCookie(res);
+        }
+      }
+    } catch (error) {
+      console.error('[database] session restore check failed:', error.message);
+      session = null;
+      clearSessionCookie(res);
+    }
+  }
   const publicAppUrl = String(process.env.VICECLIPS_PUBLIC_APP_URL || '').trim();
   const redirectTicket = session && session.role === 'customer' && publicAppUrl
     ? makeCustomerRedirectTicket(inviteCode)
@@ -525,7 +547,6 @@ app.get('/api/session',(req,res) => {
     ...(redirectTicket ? { redirectUrl: publicAppUrl, redirectTicket } : {})
   });
 });
-
 
 function accountSlug(value) {
   const slug = String(value || 'creator').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,36);
