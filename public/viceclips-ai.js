@@ -320,8 +320,6 @@
 
   function init() {
     addPage();refreshSources();
-    const vault=document.querySelector('.nav [data-extra-view="vault"]');
-    if(vault){window.addEventListener('viceclips:refresh-vault',()=>vault.click());}
     if(document.querySelector('.nav [data-ai-view="studio"]'))checkProvider();
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
