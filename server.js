@@ -1388,7 +1388,7 @@ app.post('/api/imports', privateApi, async (req, res) => {
     await fsp.mkdir(dir, {recursive:true});
     const temporary = path.join(dir, 'source.uploading');
     await fsp.writeFile(temporary, Buffer.alloc(0), {flag:'wx'});
-    uploadSessions.set(id, {id,dir,temporary,filename,extension,signature:type.signature,expectedBytes,receivedBytes:0,createdAt:Date.now(),uploading:false});
+    uploadSessions.set(id, {id,dir,temporary,filename,extension,signature:type.signature,expectedBytes,receivedBytes:0,createdAt:Date.now(),uploading:false,workspaceId:req.workspaceId || 'legacy-shared'});
     res.status(201).json({id,chunkBytes:UPLOAD_CHUNK_BYTES,maxBytes:MAX_BYTES});
   } catch (error) { apiError(res,error,400); }
 });
@@ -1446,7 +1446,7 @@ app.post('/api/imports/:id/complete', privateApi, async (req, res) => {
     await fsp.rename(session.temporary, target);
     const now = Date.now();
     const job = {
-      id:session.id, dir:session.dir, url:'Uploaded from this device', engine:'upload', sourceKind:'upload',
+      id:session.id, dir:session.dir, url:'Uploaded from this device', engine:'upload', sourceKind:'upload', workspaceId:session.workspaceId || 'legacy-shared',
       mode:'video', audioOnly:false, quality:'source', format:session.extension,
       status:'completed', progress:100, title:session.filename, filename:session.filename, filePath:target,
       message:'Imported and ready to edit', stage:'Completed', createdAt:session.createdAt, finishedAt:now
@@ -1520,7 +1520,7 @@ app.put('/api/import', privateApi, async (req, res) => {
     temporary = null;
     const now = Date.now();
     const job = {
-      id, dir, url:'Uploaded from this device', engine:'upload', sourceKind:'upload',
+      id, dir, url:'Uploaded from this device', engine:'upload', sourceKind:'upload', workspaceId:req.workspaceId || 'legacy-shared',
       mode:'video', audioOnly:false, quality:'source', format:extension,
       status:'completed', progress:100, title:filename, filename, filePath:target,
       message:'Imported and ready to edit', stage:'Completed', createdAt:now, finishedAt:now
@@ -1566,7 +1566,7 @@ app.post('/api/download',privateApi,async(req,res) => {
     const id = crypto.randomUUID();
     const dir = path.join(ROOT,id);
     await fsp.mkdir(dir,{recursive:true});
-    const job = {id,dir,url,mode:audioOnly?'audio':'video',audioOnly,quality,format,audioQuality,options,engine,status:'queued',progress:0,title:'Preparing source',message:engine === 'windows' ? 'Waiting for Windows helper' : 'Waiting in queue',createdAt:Date.now()};
+    const job = {id,dir,url,mode:audioOnly?'audio':'video',audioOnly,quality,format,audioQuality,options,engine,status:'queued',progress:0,title:'Preparing source',message:engine === 'windows' ? 'Waiting for Windows helper' : 'Waiting in queue',createdAt:Date.now(),workspaceId:req.workspaceId || 'legacy-shared'};
     jobs.set(id,job);
     if (engine === 'server') { queue.push(id); runNext(); }
     res.status(202).json({id,status:job.status});
@@ -1625,7 +1625,7 @@ app.post('/api/highlights', privateApi, async (req, res) => {
     if (!Number.isFinite(clipSeconds) || clipSeconds < 10 || clipSeconds > 90) throw new Error('Choose a clip length between 10 and 90 seconds.');
     const id = crypto.randomUUID();
     const task = {
-      id, sourceId, clipCount, clipSeconds,
+      id, sourceId, clipCount, clipSeconds, workspaceId:req.workspaceId || 'legacy-shared',
       status: 'queued', progress: 0, message: onlineWindowsWorkers().length
         ? 'Waiting for the Windows host'
         : 'Waiting for the Windows host to reconnect',
@@ -1747,7 +1747,7 @@ app.post('/api/transcriptions', privateApi, async (req, res) => {
     }
     const id = crypto.randomUUID();
     const task = {
-      id, sourceId, language, status: 'queued', progress: 0, message: 'Waiting for your Windows host',
+      id, sourceId, language, workspaceId:req.workspaceId || 'legacy-shared', status: 'queued', progress: 0, message: 'Waiting for your Windows host',
       words: [], transcriptText: '', duration: 0, chunkCount: 0, nextChunkIndex: 0,
       createdAt: Date.now()
     };
@@ -1785,7 +1785,7 @@ app.post('/api/ai-highlights', privateApi, async (req, res) => {
     const instructions = String(req.body.instructions || '').trim().slice(0, 500);
     const id = crypto.randomUUID();
     const task = {
-      id, transcriptionId, transcription, clipCount, clipSeconds, contentType, instructions,
+      id, transcriptionId, transcription, clipCount, clipSeconds, contentType, instructions, workspaceId:req.workspaceId || 'legacy-shared',
       status: 'processing', progress: 0, message: 'Starting AI analysis', suggestions: [], createdAt: Date.now()
     };
     aiHighlightJobs.set(id, task);
@@ -1986,7 +1986,7 @@ app.post('/api/voiceover-assets', privateApi, async (req, res) => {
     }
     await fsp.writeFile(target, buffer, { flag: 'wx' });
     const displayName = cleanUploadFilename(req.get('X-ViceClips-Filename') || 'voiceover.wav');
-    const asset = { id, dir, filePath: target, filename: displayName, bytes: received, createdAt: Date.now() };
+    const asset = { id, dir, filePath: target, filename: displayName, bytes: received, createdAt: Date.now(), workspaceId:req.workspaceId || 'legacy-shared' };
     voiceoverAssets.set(id, asset);
     res.status(201).json({ id, filename: displayName, bytes: received, expiresInSeconds: Math.floor(TTL_MS / 1000) });
   } catch (error) {
@@ -2065,7 +2065,7 @@ app.post('/api/clip', privateApi, async (req, res) => {
     const dir = path.join(ROOT, 'clip-' + id);
     await fsp.mkdir(dir, { recursive: true });
     const clip = {
-      id, dir, sourceId, start, end, duration, aspectRatio, layout,
+      id, dir, sourceId, start, end, duration, aspectRatio, layout, workspaceId:req.workspaceId || 'legacy-shared',
       overlayText, overlayColor, audioEnhance, focalX, smartReframe, brollSourceId, brollSourceStart, brollAt, brollDuration, voiceoverAssetId, voiceoverAt, voiceoverVolume, transcriptionId, captionStyle,
       status: 'queued', progress: 0,
       message: onlineWindowsWorkers().length
