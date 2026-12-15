@@ -675,6 +675,7 @@ app.post('/api/worker/highlights/:id/result', windowsWorkerApi, (req, res) => {
       clipSeconds: task.clipSeconds
     });
     task.duration = duration;
+    task.sceneCount = Array.isArray(req.body.sceneTimes) ? req.body.sceneTimes.length : 0;
     task.suggestions = suggestions;
     task.progress = 100;
     task.status = 'completed';
@@ -1136,7 +1137,7 @@ app.get('/api/highlights/:id', privateApi, (req, res) => {
     id: task.id, sourceId: task.sourceId, status: task.status,
     progress: task.progress || 0, message: task.message || '',
     error: task.error || null, duration: task.duration || null,
-    suggestions: task.suggestions || []
+    sceneCount: task.sceneCount || 0, suggestions: task.suggestions || []
   });
 });
 
