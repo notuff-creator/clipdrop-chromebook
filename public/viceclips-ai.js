@@ -72,6 +72,7 @@
           '<div class="vc-field"><label for="vcAiRenderRatio">OUTPUT FORMAT</label><select id="vcAiRenderRatio"><option value="9:16">Vertical · 9:16</option><option value="1:1">Square · 1:1</option><option value="16:9">Widescreen · 16:9</option></select></div>'+
           '<div class="vc-field"><label for="vcAiStart">START TIME (SECONDS)</label><input id="vcAiStart" type="number" min="0" step="0.1" placeholder="0"></div>'+
           '<div class="vc-field"><label for="vcAiEnd">END TIME (SECONDS)</label><input id="vcAiEnd" type="number" min="1" step="0.1" placeholder="30"></div>'+
+          '<div class="vc-field vc-ai-focus-field"><label for="vcAiFocus">HORIZONTAL SUBJECT FOCUS <output id="vcAiFocusValue">50%</output></label><input id="vcAiFocus" type="range" min="0" max="100" step="1" value="50"></div>'+
         '</div>'+
         '<div class="vc-ai-actions"><button id="vcAiRender" class="vc-action" type="button" disabled>Render captioned clip</button><span id="vcAiRenderStatus" class="vc-ai-status">Select an AI highlight or enter a time range.</span></div>'+
         '<div class="vc-ai-progress"><span id="vcAiRenderProgress"></span></div>'+
@@ -85,6 +86,7 @@
     $('vcAiCopyTranscript').addEventListener('click',copyTranscript);
     $('vcAiDownloadTranscript').addEventListener('click',downloadTranscript);
     $('vcAiRender').addEventListener('click',renderSelected);
+    $('vcAiFocus').addEventListener('input',()=>{$('vcAiFocusValue').textContent=$('vcAiFocus').value+'%';});
   }
 
   function openPage() {
@@ -270,7 +272,7 @@
     try {
       const response=await api('/api/clip','POST',{
         sourceId,start,end,aspectRatio:$('vcAiRenderRatio').value,layout:'fill',
-        audioEnhance:true,transcriptionId:activeTranscript.id,captionStyle:$('vcAiCaptionStyle').value
+        audioEnhance:true,focalX:Number($('vcAiFocus').value),transcriptionId:activeTranscript.id,captionStyle:$('vcAiCaptionStyle').value
       });
       const began=Date.now();let state=null;
       while(Date.now()-began<60*60*1000){
