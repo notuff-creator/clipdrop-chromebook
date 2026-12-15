@@ -123,7 +123,7 @@ AI Studio adds a speech-aware workflow to the existing Windows worker:
 
 Set `VICECLIPS_GROQ_API_KEY` in the hosting service's environment settings (Render for the current private control plane). Do not put the key in GitHub or browser JavaScript. Redeploy after setting it. The AI Studio status panel checks whether the backend has the key.
 
-Groq receives the extracted audio for speech recognition and the transcript text for highlight selection. These provider calls can incur usage charges and are subject to the provider's file, model, account and rate limits. The current worker sends at most 22 MB per audio chunk and splits source audio every three minutes. A source with no usable audio track cannot be transcribed.
+Groq receives the extracted audio for speech recognition and the transcript text for highlight selection. These provider calls can incur usage charges and are subject to the provider's file, model, account and rate limits. The current worker sends at most 22 MB per audio chunk and splits source audio every three minutes. A source with no usable audio track cannot be transcribed. Groq also receives up to three sampled JPEG frames when AI Reframe is enabled, the supplied moment description when AI social copy is requested, and narration text when translation or speech generation is requested. Generated speech is returned to the browser and, when selected for rendering, uploaded temporarily to ViceClips as a WAV asset.
 
 ### AI Studio controls
 
@@ -137,7 +137,7 @@ Groq receives the extracted audio for speech recognition and the transcript text
 - Generate voiceovers in English or Saudi Arabic, optionally translate a short script, preview the WAV segment(s), and download them. Text is split into short requests to respect the speech model's input limit.
 - Use Social Studio's Content Calendar to store planned captions, target platforms and scheduled dates in this browser; copy captions and manually mark entries published.
 
-The AI highlight model currently analyzes transcript context. It does not yet inspect every video frame, verify game events visually, identify speakers, or predict actual platform virality. The existing Smart Highlights scanner remains a separate visual-scene-change beta. AI Reframe samples a small number of frames rather than tracking every frame. B-roll is an imported user video, not AI-generated/stock footage. Voiceovers currently export WAV segments separately and are not mixed into the final clip's audio track. The Content Calendar is a local planner, not an automatic publisher.
+The AI highlight model currently analyzes transcript context. It does not yet inspect every video frame, verify game events visually, identify speakers, or predict actual platform virality. The existing Smart Highlights scanner remains a separate visual-scene-change beta. AI Reframe samples a small number of frames rather than tracking every frame. B-roll is an imported user video, not AI-generated/stock footage. Generated voiceover WAV segments can now be saved temporarily as audio assets, selected as an additional timeline track, positioned at a chosen clip timestamp and mixed with the source audio by FFmpeg. The source audio is lowered during the mix; the voiceover is not automatically translated from the video's original speech unless the customer selects the text-translation option. The Content Calendar is a local planner, not an automatic publisher.
 
 ### Updating the Windows worker
 
