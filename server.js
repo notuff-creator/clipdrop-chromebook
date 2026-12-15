@@ -914,7 +914,7 @@ app.get('/api/worker/next', windowsWorkerApi, (req, res) => {
 });
 
 app.get('/api/worker/highlights/:id/source', windowsWorkerApi, (req, res) => {
-  const task = getWorkspaceRecord(req, highlightJobs, req.params.id);
+  const task = highlightJobs.get(req.params.id);
   const source = task && jobs.get(task.sourceId);
   if (!task || task.status !== 'processing' || task.assignedWorkerId !== req.worker.id ||
       !source || source.status !== 'completed' || !source.filePath) {
@@ -979,7 +979,7 @@ app.post('/api/worker/highlights/:id/fail', windowsWorkerApi, (req, res) => {
 
 
 app.get('/api/worker/transcriptions/:id/source', windowsWorkerApi, (req, res) => {
-  const task = getWorkspaceRecord(req, transcriptionJobs, req.params.id);
+  const task = transcriptionJobs.get(req.params.id);
   const source = task && jobs.get(task.sourceId);
   if (!task || task.status !== 'processing' || task.assignedWorkerId !== req.worker.id ||
       !source || source.status !== 'completed' || !source.filePath) {
