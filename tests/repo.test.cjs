@@ -736,7 +736,7 @@ test('Windows worker thumbnail upload produces a secure workspace-scoped JPEG do
     const ticketResponse = await call('/api/clip/'+clipId+'/thumbnail-ticket',{headers:auth()});
     assert.equal(ticketResponse.status,200);
     const ticket = await ticketResponse.json();
-    assert.match(ticket.url,/\\/thumbnail\\?ticket=/);
+    assert.ok(ticket.url.includes('/thumbnail?ticket='));
     const imageResponse = await call(ticket.url);
     assert.equal(imageResponse.status,200);
     assert.match(imageResponse.headers.get('content-type') || '',/image\\/jpeg/);
