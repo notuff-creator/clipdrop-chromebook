@@ -32,3 +32,16 @@
 :root[data-theme="light"] .vc-ai-voice-chunk>p{color:#718095}
 :root[data-theme="light"] .vc-ai-translation{background:#f7f9fb;border-color:#e0e5ec;color:#40536c}
 @media(max-width:850px){.vc-ai-voice-settings{grid-template-columns:1fr 1fr}.vc-ai-voice-settings .vc-field:last-child{grid-column:1/-1}}
+
+
+.vc-ai-broll-panel{margin-top:12px;padding:13px;border:1px solid #ffffff16;border-radius:13px;background:#ffffff04}
+.vc-ai-broll-panel .vc-ai-cardhead{margin-bottom:9px}
+.vc-ai-broll-panel .vc-ai-cardhead h3{font-size:11px;margin:0 0 4px}
+.vc-ai-broll-panel .vc-ai-cardhead p{font-size:9px;margin:0}
+.vc-ai-broll-settings{grid-template-columns:repeat(4,minmax(0,1fr))}
+.vc-ai-broll-settings .vc-field{min-width:0}
+.vc-ai-broll-settings input:disabled,.vc-ai-broll-settings select:disabled{opacity:.4;cursor:not-allowed}
+:root[data-theme="light"] .vc-ai-broll-panel{background:#f8fafc;border-color:#e0e5ec}
+:root[data-theme="light"] .vc-ai-broll-panel .vc-ai-cardhead h3{color:#2d3d52}
+:root[data-theme="light"] .vc-ai-broll-panel .vc-ai-cardhead p{color:#718095}
+@media(max-width:850px){.vc-ai-broll-settings{grid-template-columns:repeat(2,minmax(0,1fr))}}
