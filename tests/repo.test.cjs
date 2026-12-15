@@ -753,8 +753,6 @@ test('AI Studio exposes thumbnail title and branded caption choices', async () =
   assert.equal(response.status,200);
   assert.match(script,/vcAiThumbnailTitle/);
   assert.match(script,/vcAiThumbnailTime/);
-  assert.match(script,/vcAiThumbnailStyle/);
-  assert.match(script,/vcAiThumbnailColor/);
   assert.match(script,/vcAiEnhanceSpeech/);
   assert.match(script,/Gaming Impact/);
   assert.match(script,/Download thumbnail/);
@@ -910,7 +908,7 @@ test('AI Studio exposes timed video dubbing and browser WAV assembly', async () 
 });
 
 
-test('clip jobs retain the selected thumbnail frame and cover style for the Windows worker', async () => {
+test('clip jobs retain the selected thumbnail frame for the Windows worker', async () => {
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'viceclips-thumbnail-settings-'));
   const sourceId='thumbnail-source-'+crypto.randomUUID();
   app.locals.jobs.set(sourceId,{
@@ -925,8 +923,6 @@ test('clip jobs retain the selected thumbnail frame and cover style for the Wind
         sourceId,start:0,end:30,aspectRatio:'9:16',
         thumbnailText:'BEST MOMENT',
         thumbnailTime:12.5,
-        thumbnailStyle:'neon',
-        thumbnailColor:'#A55CFF'
       })
     });
     assert.equal(response.status,202,await response.clone().text());
@@ -934,8 +930,6 @@ test('clip jobs retain the selected thumbnail frame and cover style for the Wind
     const clip=app.locals.clips.get(data.id);
     assert.equal(clip.thumbnailText,'BEST MOMENT');
     assert.equal(clip.thumbnailTime,12.5);
-    assert.equal(clip.thumbnailStyle,'neon');
-    assert.equal(clip.thumbnailColor,'#A55CFF');
     await fs.promises.rm(clip.dir,{recursive:true,force:true});
     app.locals.clips.delete(data.id);
   } finally {
