@@ -1539,19 +1539,6 @@ app.get('/api/transcriptions/:id', privateApi, (req, res) => {
 app.post('/api/ai-highlights', privateApi, async (req, res) => {
   try {
     if (!groqApiKey()) return res.status(503).json({ error: 'AI highlights are not configured. The owner must add VICECLIPS_GROQ_API_KEY to the hosting environment.' });
-    const voiceoverAssetId = String(req.body.voiceoverAssetId || '');
-    let voiceoverAt = 0;
-    let voiceoverVolume = 1;
-    if (voiceoverAssetId) {
-      const voiceoverAsset = voiceoverAssets.get(voiceoverAssetId);
-      if (!voiceoverAsset || !voiceoverAsset.filePath || Date.now() - voiceoverAsset.createdAt > TTL_MS) {
-        throw new Error('Choose a recently generated voiceover WAV segment.');
-      }
-      voiceoverAt = Number(req.body.voiceoverAt || 0);
-      voiceoverVolume = Number(req.body.voiceoverVolume === undefined ? 1 : req.body.voiceoverVolume);
-      if (!Number.isFinite(voiceoverAt) || voiceoverAt < 0 || voiceoverAt >= duration) throw new Error('Voiceover start must be inside the clip.');
-      if (!Number.isFinite(voiceoverVolume) || voiceoverVolume < 0 || voiceoverVolume > 2) throw new Error('Voiceover volume must be between 0 and 2.');
-    }
     const transcriptionId = String(req.body.transcriptionId || '');
     const transcription = transcriptionJobs.get(transcriptionId);
     if (!transcription || transcription.status !== 'completed' || !transcription.words.length) {
@@ -1758,6 +1745,19 @@ app.post('/api/clip', privateApi, async (req, res) => {
       if (!Number.isFinite(brollDuration) || brollDuration < 1 || brollDuration > 30 || brollAt + brollDuration > duration) {
         throw new Error('B-roll must last 1 to 30 seconds and finish before the clip ends.');
       }
+    }
+    const voiceoverAssetId = String(req.body.voiceoverAssetId || '');
+    let voiceoverAt = 0;
+    let voiceoverVolume = 1;
+    if (voiceoverAssetId) {
+      const voiceoverAsset = voiceoverAssets.get(voiceoverAssetId);
+      if (!voiceoverAsset || !voiceoverAsset.filePath || Date.now() - voiceoverAsset.createdAt > TTL_MS) {
+        throw new Error('Choose a recently generated voiceover WAV segment.');
+      }
+      voiceoverAt = Number(req.body.voiceoverAt || 0);
+      voiceoverVolume = Number(req.body.voiceoverVolume === undefined ? 1 : req.body.voiceoverVolume);
+      if (!Number.isFinite(voiceoverAt) || voiceoverAt < 0 || voiceoverAt >= duration) throw new Error('Voiceover start must be inside the clip.');
+      if (!Number.isFinite(voiceoverVolume) || voiceoverVolume < 0 || voiceoverVolume > 2) throw new Error('Voiceover volume must be between 0 and 2.');
     }
     const transcriptionId = String(req.body.transcriptionId || '');
     const captionStyle = String(req.body.captionStyle || 'karaoke').toLowerCase();
