@@ -163,11 +163,7 @@
           '<button id="vcCreateApiKey" class="vc-action" type="button">Create API key</button>'+
           '<div id="vcNewApiKey" class="vc-team-invite-result"><div class="vc-empty">Your new key will appear once. Store it somewhere secure.</div></div>'+
           '<div class="vc-team-api-list" id="vcApiKeyList"><div class="vc-empty">Loading API keys…</div></div>'+
-          '<div class="vc-team-mcp-guide"><h3>MCP connection</h3><p>Use this server URL in an MCP client that supports Streamable HTTP and protocol version 2026-07-28. Authenticate with your API key as a Bearer token.</p><code id="vcMcpEndpoint">https://your-viceclips-domain/mcp</code><button id="vcCopyMcpEndpoint" class="vc-action secondary" type="button">Copy MCP endpoint</button><pre>{
-  "url": "https://your-viceclips-domain/mcp",
-  "headers": { "Authorization": "Bearer YOUR_VICECLIPS_API_KEY" },
-  "protocolVersion": "2026-07-28"
-}</pre><p>Available tools include workspace info, recent jobs, job status, clip listing, source downloads, local clip rendering, transcript generation, AI highlights and FCPXML export. The paired Windows worker must be online for new media jobs.</p></div>'+
+          '<div class="vc-team-mcp-guide"><h3>MCP connection</h3><p>Use this server URL in an MCP client that supports Streamable HTTP and protocol version 2026-07-28. Authenticate with your API key as a Bearer token.</p><code id="vcMcpEndpoint">https://your-viceclips-domain/mcp</code><button id="vcCopyMcpEndpoint" class="vc-action secondary" type="button">Copy MCP endpoint</button><pre>{&#10;  "url": "https://your-viceclips-domain/mcp",&#10;  "headers": { "Authorization": "Bearer YOUR_VICECLIPS_API_KEY" },&#10;  "protocolVersion": "2026-07-28"&#10;}</pre><p>Available tools include workspace info, recent jobs, job status, clip listing, source downloads, local clip rendering, transcript generation, AI highlights and FCPXML export. The paired Windows worker must be online for new media jobs.</p></div>'+
         '</section>'+
         '<p class="vc-footer-note">Team Workspace requires a PostgreSQL-backed account. Workspace members share access to the workspace; editors/viewers currently use shared workspace access rather than per-project sharing. Owner/admin members manage invitations, membership and API keys. Invitation delivery is manual until an email provider is configured.</p>' +
       '</section>'
