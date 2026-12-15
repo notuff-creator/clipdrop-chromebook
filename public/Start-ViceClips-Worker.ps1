@@ -604,10 +604,6 @@ function Invoke-ClipJob($Job) {
             '-c:v','libx264','-preset','veryfast','-crf','21',
             '-c:a','aac','-b:a','160k'
         )
-        if (-not [string]::IsNullOrWhiteSpace($brollPath)) {
-            # Keep the B-roll video silent; use only the original clip's audio.
-            $arguments = @($arguments | Where-Object { $_ -ne '-c:a' })
-        }
         if ($Job.audioEnhance -eq $true) { $arguments += @('-af','loudnorm=I=-16:LRA=11:TP=-1.5') }
         $arguments += @('-movflags','+faststart',$outputPath)
 
