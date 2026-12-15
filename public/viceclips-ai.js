@@ -83,7 +83,9 @@
           '<div class="vc-ai-settings vc-ai-broll-settings"><div class="vc-field"><label for="vcAiBrollSource">B-ROLL VIDEO</label><select id="vcAiBrollSource"><option value="">No B-roll</option></select></div>'+
           '<div class="vc-field"><label for="vcAiBrollSourceStart">SOURCE START (SECONDS)</label><input id="vcAiBrollSourceStart" type="number" min="0" step="0.1" value="0"></div>'+
           '<div class="vc-field"><label for="vcAiBrollAt">SHOW AT (CLIP SECONDS)</label><input id="vcAiBrollAt" type="number" min="0" step="0.1" value="0"></div>'+
-          '<div class="vc-field"><label for="vcAiBrollDuration">OVERLAY LENGTH (SECONDS)</label><input id="vcAiBrollDuration" type="number" min="1" max="30" step="0.1" value="6"></div></div></div>'+
+          '<div class="vc-field"><label for="vcAiBrollDuration">OVERLAY LENGTH (SECONDS)</label><input id="vcAiBrollDuration" type="number" min="1" max="30" step="0.1" value="6"></div></div>'+
+          '<div class="vc-ai-actions"><button id="vcAiSuggestBroll" class="vc-action secondary" type="button" disabled>✦ Suggest B-roll scenes</button><span id="vcAiBrollStatus" class="vc-ai-status">Generate a transcript to create context-aware visual cutaway ideas.</span></div>'+
+          '<div id="vcAiBrollSuggestions" class="vc-ai-broll-suggestions"><div class="vc-empty">AI B-roll ideas will appear here. Choose your own imported footage for the actual overlay.</div></div></div>'+
         '<div class="vc-ai-voice-track"><div class="vc-ai-cardhead"><div><h3>Voiceover audio track · optional</h3><p>Use a generated WAV segment, choose its start time and mix it over the source audio.</p></div><span class="vc-extra-tag">AUDIO LAYER</span></div>'+
           '<div class="vc-ai-settings vc-ai-voice-track-settings"><div class="vc-field"><label for="vcAiVoiceTrack">VOICEOVER SEGMENT</label><select id="vcAiVoiceTrack"><option value="">No voiceover</option></select></div>'+
           '<div class="vc-field"><label for="vcAiVoiceAt">START AT (CLIP SECONDS)</label><input id="vcAiVoiceAt" type="number" min="0" step="0.1" value="0"></div>'+
@@ -102,6 +104,7 @@
     main.appendChild(section);
     $('vcAiSource').addEventListener('change',sourceChanged);
     $('vcAiBrollSource').addEventListener('change',()=>{ $('vcAiBrollSourceStart').disabled=!$('vcAiBrollSource').value; $('vcAiBrollAt').disabled=!$('vcAiBrollSource').value; $('vcAiBrollDuration').disabled=!$('vcAiBrollSource').value; });
+    $('vcAiSuggestBroll').addEventListener('click',suggestBroll);
     $('vcAiTranscribe').addEventListener('click',startTranscription);
     $('vcAiFindHighlights').addEventListener('click',findHighlights);
     $('vcAiCopyTranscript').addEventListener('click',copyTranscript);
@@ -204,6 +207,7 @@
     const pre=document.createElement('pre');pre.textContent=text||'No clear speech was detected.';root.appendChild(pre);
     $('vcAiCopyTranscript').disabled=!text;$('vcAiDownloadTranscript').disabled=!text;
     $('vcAiFindHighlights').disabled=!words.length;
+    $('vcAiSuggestBroll').disabled=!words.length;
     $('vcAiRender').disabled=!words.length;
     setTranscriptStatus('Transcript ready · '+words.length.toLocaleString()+' timestamped words · '+formatTime(task.duration));
     if($('vcAiEnd')&&!$('vcAiEnd').value)$('vcAiEnd').value=Math.min(30,Number(task.duration)||30);
@@ -310,6 +314,57 @@
     if(list.some(x=>x.sourceId===$('vcAiSource').value&&Math.abs(x.start-item.start)<.5&&Math.abs(x.end-item.end)<.5))return notify('That moment is already saved.');
     list.unshift({id:'moment-ai-'+Date.now()+'-'+Math.random().toString(36).slice(2,7),sourceId:$('vcAiSource').value,sourceTitle:sourceName($('vcAiSource').value),start:item.start,end:item.end,score:item.score||0,savedAt:Date.now(),source:'ai-transcript'});
     write(STORAGE.moments,list.slice(0,100));window.dispatchEvent(new Event('viceclips:refresh-vault'));notify('AI highlight saved to Clip Vault.');
+  }
+
+
+  async function suggestBroll() {
+    if(!activeTranscript||!activeTranscript.id)return notify('Generate a transcript before planning B-roll.');
+    const start=Number($('vcAiStart').value),end=Number($('vcAiEnd').value);
+    if(!Number.isFinite(start)||!Number.isFinite(end)||start<0||end<=start||end-start>180)return notify('Enter the clip start and end time first.');
+    const button=$('vcAiSuggestBroll');
+    button.disabled=true;button.textContent='Planning…';
+    $('vcAiBrollStatus').textContent='AI is matching visual cutaways to the spoken context…';
+    $('vcAiBrollSuggestions').innerHTML='<div class="vc-empty">Generating B-roll shot ideas…</div>';
+    try {
+      const data=await api('/api/ai-broll/suggestions','POST',{
+        transcriptionId:activeTranscript.id,start,end
+      });
+      const items=Array.isArray(data.suggestions)?data.suggestions:[];
+      const root=$('vcAiBrollSuggestions');root.innerHTML='';
+      if(!items.length) {
+        root.innerHTML='<div class="vc-empty">No useful B-roll suggestions were found for this range.</div>';
+        $('vcAiBrollStatus').textContent='Try a longer clip or another highlight.';
+        return;
+      }
+      items.forEach((item,index)=>{
+        const card=document.createElement('article');card.className='vc-ai-broll-suggestion';
+        const head=document.createElement('div');head.className='vc-ai-broll-suggestion-head';
+        const title=document.createElement('b');title.textContent='Cutaway '+(index+1);
+        const timing=document.createElement('small');timing.textContent=Number(item.atSeconds).toFixed(1)+'s · '+Number(item.durationSeconds).toFixed(1)+'s';
+        head.append(title,timing);
+        const shot=document.createElement('p');shot.textContent=item.shot||'Illustrative cutaway';
+        const search=document.createElement('small');search.className='vc-ai-broll-terms';
+        search.textContent=(item.searchTerms||[]).join(' · ');
+        const reason=document.createElement('p');reason.className='vc-ai-broll-reason';reason.textContent=item.reason||'Supports the spoken point.';
+        const use=document.createElement('button');use.type='button';use.className='vc-action secondary';use.textContent='Use this timing';
+        use.addEventListener('click',()=>{
+          $('vcAiBrollAt').value=Number(item.atSeconds).toFixed(1);
+          $('vcAiBrollDuration').value=Number(item.durationSeconds).toFixed(1);
+          $('vcAiBrollStatus').textContent=$('vcAiBrollSource').value
+            ? 'Timing selected. Choose the matching imported B-roll video and source start.'
+            : 'Timing selected. Import or choose a matching B-roll video to add this insert.';
+          $('vcAiBrollSource').focus();
+        });
+        card.append(head,shot,search,reason,use);root.appendChild(card);
+      });
+      $('vcAiBrollStatus').textContent=items.length+' B-roll ideas created. These are visual plans, not generated footage.';
+    } catch(error) {
+      $('vcAiBrollStatus').textContent=error.message||'Could not create B-roll suggestions.';
+      $('vcAiBrollSuggestions').innerHTML='<div class="vc-empty">'+escape(error.message||'B-roll planning failed.')+'</div>';
+    } finally {
+      button.disabled=!activeTranscript||!activeTranscript.words.length;
+      button.textContent='✦ Suggest B-roll scenes';
+    }
   }
 
   async function renderSelected() {
