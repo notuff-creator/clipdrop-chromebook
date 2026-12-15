@@ -80,6 +80,10 @@
           '<div class="vc-field"><label for="vcAiBrollSourceStart">SOURCE START (SECONDS)</label><input id="vcAiBrollSourceStart" type="number" min="0" step="0.1" value="0"></div>'+
           '<div class="vc-field"><label for="vcAiBrollAt">SHOW AT (CLIP SECONDS)</label><input id="vcAiBrollAt" type="number" min="0" step="0.1" value="0"></div>'+
           '<div class="vc-field"><label for="vcAiBrollDuration">OVERLAY LENGTH (SECONDS)</label><input id="vcAiBrollDuration" type="number" min="1" max="30" step="0.1" value="6"></div></div></div>'+
+        '<div class="vc-ai-voice-track"><div class="vc-ai-cardhead"><div><h3>Voiceover audio track · optional</h3><p>Use a generated WAV segment, choose its start time and mix it over the source audio.</p></div><span class="vc-extra-tag">AUDIO LAYER</span></div>'+
+          '<div class="vc-ai-settings vc-ai-voice-track-settings"><div class="vc-field"><label for="vcAiVoiceTrack">VOICEOVER SEGMENT</label><select id="vcAiVoiceTrack"><option value="">No voiceover</option></select></div>'+
+          '<div class="vc-field"><label for="vcAiVoiceAt">START AT (CLIP SECONDS)</label><input id="vcAiVoiceAt" type="number" min="0" step="0.1" value="0"></div>'+
+          '<div class="vc-field"><label for="vcAiVoiceVolume">VOICEOVER VOLUME (0–2)</label><input id="vcAiVoiceVolume" type="number" min="0" max="2" step="0.1" value="1"></div></div></div>'+
         '<div class="vc-ai-actions"><button id="vcAiRender" class="vc-action" type="button" disabled>Render captioned clip</button><span id="vcAiRenderStatus" class="vc-ai-status">Select an AI highlight or enter a time range.</span></div>'+
         '<div class="vc-ai-progress"><span id="vcAiRenderProgress"></span></div>'+
         '<div id="vcAiRendered" class="vc-ai-rendered"><div class="vc-empty">Your captioned export will appear here.</div></div>'+
@@ -103,6 +107,7 @@
     $('vcAiVoiceLanguage').addEventListener('change',syncVoiceOptions);
     $('vcAiUseTranscript').addEventListener('click',useTranscriptExcerpt);
     $('vcAiGenerateVoice').addEventListener('click',generateVoiceover);
+    $('vcAiVoiceTrack').addEventListener('change',()=>{ if(!$('vcAiVoiceTrack').value) $('vcAiVoiceAt').value='0'; });
   }
 
   function openPage() {
@@ -302,6 +307,7 @@
         audioEnhance:true,focalX:Number($('vcAiFocus').value),smartReframe:$('vcAiSmartReframe').checked,
         brollSourceId:$('vcAiBrollSource').value||'',brollSourceStart:Number($('vcAiBrollSourceStart').value)||0,
         brollAt:Number($('vcAiBrollAt').value)||0,brollDuration:Number($('vcAiBrollDuration').value)||6,
+        voiceoverAssetId:$('vcAiVoiceTrack').value||'',voiceoverAt:Number($('vcAiVoiceAt').value)||0,voiceoverVolume:Number($('vcAiVoiceVolume').value)||1,
         transcriptionId:activeTranscript.id,captionStyle:$('vcAiCaptionStyle').value
       });
       const began=Date.now();let state=null;
@@ -350,6 +356,36 @@
     const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='ViceClips-transcript.txt';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
   }
 
+
+
+  const VOICEOVER_ASSETS_KEY = 'vc-voiceover-assets-v1';
+
+  function getVoiceoverAssets() {
+    try { return JSON.parse(localStorage.getItem(VOICEOVER_ASSETS_KEY) || '[]').filter(x=>x&&x.id); }
+    catch { return []; }
+  }
+
+  function saveVoiceoverAssets(list) {
+    localStorage.setItem(VOICEOVER_ASSETS_KEY,JSON.stringify(list.slice(-30)));
+  }
+
+  function refreshVoiceoverOptions() {
+    const select=$('vcAiVoiceTrack'); if(!select)return;
+    const selected=select.value; select.innerHTML=''; select.add(new Option('No voiceover',''));
+    getVoiceoverAssets().forEach(asset=>select.add(new Option(asset.label+' · temporary',asset.id)));
+    select.value=Array.from(select.options).some(x=>x.value===selected)?selected:'';
+  }
+
+  async function uploadVoiceoverAsset(blob, filename) {
+    const response=await fetch('/api/voiceover-assets',{
+      method:'POST',credentials:'same-origin',
+      headers:{'Content-Type':'audio/wav','X-ViceClips-Filename':filename},
+      body:blob
+    });
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(data.error||'Could not save this WAV as a voiceover track.');
+    return data;
+  }
 
   function syncVoiceOptions() {
     const language = $('vcAiVoiceLanguage').value;
@@ -415,7 +451,7 @@
   }
 
   function init() {
-    addPage();refreshSources();
+    addPage();refreshSources();refreshVoiceoverOptions();
     if(document.querySelector('.nav [data-ai-view="studio"]'))checkProvider();
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
