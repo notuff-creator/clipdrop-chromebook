@@ -832,6 +832,17 @@ app.post('/api/billing/webhook', async (req,res) => {
           "VALUES ($1,'stripe',$2,$3,$4,$5,'active') " +
           'ON CONFLICT (workspace_id) DO UPDATE SET provider_customer_id=EXCLUDED.provider_customer_id,provider_subscription_id=EXCLUDED.provider_subscription_id,provider_price_id=EXCLUDED.provider_price_id,plan_key=EXCLUDED.plan_key,status=' + "'active'" + ',updated_at=now()';
         await client.query(upsertSql,[workspaceId,object.customer,object.subscription,process.env[BILLING_PLANS[planKey].priceEnv],planKey]);
+        const initialCredits = BILLING_PLANS[planKey].monthlyCredits;
+        const initialGrant = await client.query(
+          'INSERT INTO vc_credit_ledger (workspace_id,delta,reason,idempotency_key,metadata) VALUES ($1,$2,$3,$4,$5::jsonb) ON CONFLICT (idempotency_key) DO NOTHING RETURNING id',
+          [workspaceId,initialCredits,'First subscription payment credits','stripe-first-subscription-'+String(object.subscription),JSON.stringify({subscriptionId:object.subscription,checkoutSessionId:object.id})]
+        );
+        if (initialGrant.rows.length) {
+          await client.query(
+            'INSERT INTO vc_credit_accounts (workspace_id,balance) VALUES ($1,$2) ON CONFLICT (workspace_id) DO UPDATE SET balance=vc_credit_accounts.balance+EXCLUDED.balance,updated_at=now()',
+            [workspaceId,initialCredits]
+          );
+        }
         await client.query('UPDATE vc_billing_events SET workspace_id=$1 WHERE stripe_event_id=$2',[workspaceId,event.id]);
       }
     } else if (event.type === 'customer.subscription.updated' || event.type === 'customer.subscription.deleted') {
@@ -848,7 +859,8 @@ app.post('/api/billing/webhook', async (req,res) => {
       if (subscriptionId) await client.query("UPDATE vc_subscriptions SET status='past_due',updated_at=now() WHERE provider_subscription_id=$1",[subscriptionId]);
     } else if (event.type === 'invoice.paid') {
       const subscriptionId=String(object.subscription || object.parent && object.parent.subscription_details && object.parent.subscription_details.subscription || '');
-      if (subscriptionId) {
+      if (subscriptionId && object.billing_reason !== 'subscription_create') {
+        await client.query("UPDATE vc_subscriptions SET status='active',updated_at=now() WHERE provider_subscription_id=$1",[subscriptionId]);
         const sub=await client.query('SELECT workspace_id,plan_key FROM vc_subscriptions WHERE provider_subscription_id=$1 LIMIT 1',[subscriptionId]);
         if (sub.rows.length && BILLING_PLANS[sub.rows[0].plan_key]) {
           const workspaceId=sub.rows[0].workspace_id;
