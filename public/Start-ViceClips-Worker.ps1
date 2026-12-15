@@ -683,15 +683,7 @@ function Invoke-ClipJob($Job) {
         # Create a share-ready thumbnail from the finished clip before marking the MP4 complete.
         try {
             $thumbnailPath = Join-Path $jobDir 'thumbnail.jpg'
-            $thumbnailTime = $null
-            if ($null -ne $Job.thumbnailTime) {
-                $parsedThumbnailTime = 0.0
-                if ([double]::TryParse([string]$Job.thumbnailTime, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$parsedThumbnailTime)) {
-                    $thumbnailTime = $parsedThumbnailTime
-                }
-            }
-            if ($null -eq $thumbnailTime) { $thumbnailTime = $clipDuration * 0.42 }
-            $thumbnailTime = [Math]::Max(0.1, [Math]::Min($clipDuration - 0.1, [double]$thumbnailTime))
+            $thumbnailTime = [Math]::Max(0.1, [Math]::Min($clipDuration - 0.1, $clipDuration * 0.42))
             $thumbnailTimeText = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.###}', $thumbnailTime)
             $thumbnailFilter = 'scale=iw:ih,setsar=1'
             $thumbnailTitle = [string]$Job.thumbnailText
@@ -703,56 +695,7 @@ function Invoke-ClipJob($Job) {
                 if (-not (Test-Path -LiteralPath $thumbnailFont)) { $thumbnailFont = Join-Path $env:WINDIR 'Fonts\arial.ttf' }
                 $safeThumbnailTitle = ConvertTo-FfmpegFilterPath $thumbnailTitlePath
                 $safeThumbnailFont = ConvertTo-FfmpegFilterPath $thumbnailFont
-
-                $thumbnailStyle = [string]$Job.thumbnailStyle
-                $thumbnailFontSize = 64
-                $thumbnailBorder = 4
-                $thumbnailBox = '1'
-                $thumbnailBoxColor = 'black@0.55'
-                $thumbnailBorderColor = 'black'
-                $thumbnailY = 'h*0.70'
-                switch ($thumbnailStyle) {
-                    'podcast' {
-                        $thumbnailFontSize = 48
-                        $thumbnailBorder = 2
-                        $thumbnailBox = '1'
-                        $thumbnailBoxColor = 'black@0.48'
-                        $thumbnailY = 'h*0.76'
-                    }
-                    'neon' {
-                        $thumbnailFontSize = 72
-                        $thumbnailBorder = 5
-                        $thumbnailBox = '1'
-                        $thumbnailBoxColor = 'black@0.72'
-                        $thumbnailBorderColor = '0xB56CFF'
-                        $thumbnailY = 'h*0.68'
-                    }
-                    'clean' {
-                        $thumbnailFontSize = 56
-                        $thumbnailBorder = 3
-                        $thumbnailBox = '1'
-                        $thumbnailBoxColor = 'black@0.30'
-                        $thumbnailY = 'h*0.78'
-                    }
-                    'minimal' {
-                        $thumbnailFontSize = 52
-                        $thumbnailBorder = 3
-                        $thumbnailBox = '0'
-                        $thumbnailBoxColor = 'black@0'
-                        $thumbnailY = 'h*0.80'
-                    }
-                    default {
-                        $thumbnailFontSize = 68
-                        $thumbnailBorder = 5
-                        $thumbnailBox = '1'
-                        $thumbnailBoxColor = 'black@0.62'
-                        $thumbnailY = 'h*0.70'
-                    }
-                }
-                $thumbnailColor = [string]$Job.thumbnailColor
-                if ($thumbnailColor -notmatch '^[#][a-fA-F0-9]{6}$') { $thumbnailColor = '#ffffff' }
-                $thumbnailFfmpegColor = '0x' + $thumbnailColor.Substring(1)
-                $thumbnailFilter = 'drawtext=fontfile="' + $safeThumbnailFont + '":textfile="' + $safeThumbnailTitle + '":fontcolor=' + $thumbnailFfmpegColor + ':fontsize=' + $thumbnailFontSize + ':borderw=' + $thumbnailBorder + ':bordercolor=' + $thumbnailBorderColor + ':box=' + $thumbnailBox + ':boxcolor=' + $thumbnailBoxColor + ':boxborderw=20:x=(w-text_w)/2:y=' + $thumbnailY + ',setsar=1'
+                $thumbnailFilter = "drawtext=fontfile='$safeThumbnailFont':textfile='$safeThumbnailTitle':fontcolor=white:fontsize=64:borderw=4:bordercolor=black:box=1:boxcolor=black@0.55:boxborderw=20:x=(w-text_w)/2:y=h*0.70,setsar=1"
             }
             & $FfmpegPath -hide_banner -loglevel error -y -ss $thumbnailTimeText -i $outputPath -frames:v 1 -vf $thumbnailFilter -q:v 2 -update 1 $thumbnailPath 2>&1 | ForEach-Object { }
             if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $thumbnailPath) -and (Get-Item -LiteralPath $thumbnailPath).Length -gt 128) {
