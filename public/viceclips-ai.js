@@ -70,6 +70,7 @@
       '<section class="vc-panel vc-ai-caption-studio"><div class="vc-ai-cardhead"><div><h2>3. Caption and export</h2><p>Render a selected highlight with word-timed, animated karaoke captions on your Windows PC.</p></div><span class="vc-ai-step">03</span></div>'+
         '<div class="vc-ai-settings vc-ai-render-settings">'+
           '<div class="vc-field"><label for="vcAiCaptionStyle">CAPTION STYLE</label><select id="vcAiCaptionStyle"><option value="karaoke">Karaoke · highlighted words</option><option value="gaming">Gaming Impact</option><option value="podcast">Podcast Minimal</option><option value="neon">Neon Stream</option><option value="bold">Bold creator</option><option value="clean">Clean subtitles</option></select></div>'+
+          '<div class="vc-field"><label for="vcAiFont">CAPTION FONT</label><select id="vcAiFont"><option>Arial</option><option>Arial Black</option><option>Verdana</option><option>Trebuchet MS</option><option>Georgia</option><option>Impact</option></select></div>'+
           '<div class="vc-field"><label for="vcAiRenderRatio">OUTPUT FORMAT</label><select id="vcAiRenderRatio"><option value="9:16">Vertical · 9:16</option><option value="1:1">Square · 1:1</option><option value="16:9">Widescreen · 16:9</option></select></div>'+
           '<div class="vc-field"><label for="vcAiStart">START TIME (SECONDS)</label><input id="vcAiStart" type="number" min="0" step="0.1" placeholder="0"></div>'+
           '<div class="vc-field"><label for="vcAiEnd">END TIME (SECONDS)</label><input id="vcAiEnd" type="number" min="1" step="0.1" placeholder="30"></div>'+
@@ -113,7 +114,7 @@
     $('vcAiDownloadTranscript').addEventListener('click',downloadTranscript);
     $('vcAiRender').addEventListener('click',renderSelected);
     $('vcAiFocus').addEventListener('input',()=>{$('vcAiFocusValue').textContent=$('vcAiFocus').value+'%';});
-    ['vcAiCaptionStyle','vcAiOverlayText','vcAiOverlayColor'].forEach(id=>$(id).addEventListener('input',()=>{$(id).dataset.userEdited='true';}));
+    ['vcAiCaptionStyle','vcAiFont','vcAiOverlayText','vcAiOverlayColor'].forEach(id=>$(id).addEventListener('input',()=>{$(id).dataset.userEdited='true';}));
     window.addEventListener('viceclips:brand-updated',()=>{['vcAiCaptionStyle','vcAiOverlayText','vcAiOverlayColor'].forEach(id=>delete $(id).dataset.userEdited);applyBrandSettings(true);});
     $('vcAiVoiceLanguage').addEventListener('change',syncVoiceOptions);
     $('vcAiUseTranscript').addEventListener('click',useTranscriptExcerpt);
@@ -126,6 +127,7 @@
     try { kit = JSON.parse(localStorage.getItem('vc-brand-kit') || '{}') || {}; } catch {}
     if (!kit || !Object.keys(kit).length) return;
     if (kit.captionStyle && (force || !$('vcAiCaptionStyle').dataset.userEdited)) $('vcAiCaptionStyle').value = kit.captionStyle;
+    if (kit.fontFamily && (force || !$('vcAiFont').dataset.userEdited)) $('vcAiFont').value = kit.fontFamily;
     if (kit.defaultOverlay !== undefined && (force || !$('vcAiOverlayText').dataset.userEdited)) $('vcAiOverlayText').value = kit.defaultOverlay;
     if (kit.color && /^#[0-9a-f]{6}$/i.test(kit.color) && (force || !$('vcAiOverlayColor').dataset.userEdited)) $('vcAiOverlayColor').value = kit.color;
   }
@@ -289,7 +291,8 @@
       voiceoverAt:Number($('vcAiVoiceAt').value)||0,
       voiceoverVolume:Number($('vcAiVoiceVolume').value)||1,
       transcriptionId:activeTranscript.id,
-      captionStyle:$('vcAiCaptionStyle').value
+      captionStyle:$('vcAiCaptionStyle').value,
+      captionFont:$('vcAiFont').value
     };
     const created=await api('/api/clip','POST',payload);
     const started=Date.now();
@@ -574,7 +577,7 @@
         brollSourceId:$('vcAiBrollSource').value||'',brollSourceStart:Number($('vcAiBrollSourceStart').value)||0,
         brollAt:Number($('vcAiBrollAt').value)||0,brollDuration:Number($('vcAiBrollDuration').value)||6,
         voiceoverAssetId:$('vcAiVoiceTrack').value||'',voiceoverAt:Number($('vcAiVoiceAt').value)||0,voiceoverVolume:Number($('vcAiVoiceVolume').value)||1,
-        transcriptionId:activeTranscript.id,captionStyle:$('vcAiCaptionStyle').value
+        transcriptionId:activeTranscript.id,captionStyle:$('vcAiCaptionStyle').value,captionFont:$('vcAiFont').value
       });
       const began=Date.now();let state=null;
       while(Date.now()-began<60*60*1000){
