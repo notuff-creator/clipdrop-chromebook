@@ -431,7 +431,7 @@ function prune() {
     }
   }
   for (const [id, task] of aiHighlightJobs) {
-    if (now - task.createdAt > TTL_MS && task.status !== 'processing') {
+    if (now - task.createdAt > TTL_MS) {
       if (task.status === 'processing' || task.status === 'queued') refundTaskCredits(task,'Refund expired AI highlight analysis').catch(()=>{});
       aiHighlightJobs.delete(id);
     }
