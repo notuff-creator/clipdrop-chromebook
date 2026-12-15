@@ -631,6 +631,7 @@ app.get('/api/worker/next', windowsWorkerApi, (req, res) => {
       aspectRatio: clip.aspectRatio,
       layout: clip.layout,
       overlayText: clip.overlayText,
+      overlayColor: clip.overlayColor,
       audioEnhance: clip.audioEnhance
     } });
   }
@@ -646,6 +647,18 @@ app.get('/api/worker/highlights/:id/source', windowsWorkerApi, (req, res) => {
     return res.status(404).json({ error: 'The source for this highlight scan is no longer available.' });
   }
   sendInlineMedia(res, source.filePath);
+});
+
+app.post('/api/worker/highlights/:id/progress', windowsWorkerApi, (req, res) => {
+  const task = highlightJobs.get(req.params.id);
+  if (!task || task.status !== 'processing' || task.assignedWorkerId !== req.worker.id) {
+    return res.status(404).json({ error: 'That highlight scan is no longer assigned to this Windows host.' });
+  }
+  const progress = Number(req.body.progress);
+  if (Number.isFinite(progress)) task.progress = Math.min(99, Math.max(task.progress || 0, progress));
+  task.message = String(req.body.message || 'Scanning visual scene changes').slice(0, 180);
+  task.leaseAt = Date.now();
+  res.json({ ok: true });
 });
 
 app.post('/api/worker/highlights/:id/result', windowsWorkerApi, (req, res) => {
