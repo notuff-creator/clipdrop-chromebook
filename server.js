@@ -1904,7 +1904,10 @@ app.get('/api/worker/next', windowsWorkerApi, (req, res) => {
       transcriptionId: clip.transcriptionId || '',
       captionStyle: clip.captionStyle || 'karaoke',
       captionFont: clip.captionFont || 'Arial',
-      thumbnailText: clip.thumbnailText || ''
+      thumbnailText: clip.thumbnailText || '',
+      thumbnailTime: Number.isFinite(clip.thumbnailTime) ? clip.thumbnailTime : null,
+      thumbnailStyle: clip.thumbnailStyle || 'gaming',
+      thumbnailColor: clip.thumbnailColor || clip.overlayColor || '#ffffff'
     } });
   }
 
@@ -3481,6 +3484,16 @@ app.post('/api/clip', privateApi, async (req, res) => {
     const captionFont = String(req.body.captionFont || 'Arial');
     if (!['Arial','Arial Black','Verdana','Trebuchet MS','Georgia','Impact'].includes(captionFont)) throw new Error('Choose a supported caption font.');
     const thumbnailText = String(req.body.thumbnailText || '').trim().slice(0, 80);
+    const thumbnailTimeRaw = req.body.thumbnailTime === undefined || req.body.thumbnailTime === '' || req.body.thumbnailTime === null
+      ? null : Number(req.body.thumbnailTime);
+    if (thumbnailTimeRaw !== null && (!Number.isFinite(thumbnailTimeRaw) || thumbnailTimeRaw < 0 || thumbnailTimeRaw > duration)) {
+      throw new Error('Choose a thumbnail frame inside the selected clip.');
+    }
+    const thumbnailTime = thumbnailTimeRaw === null ? null : thumbnailTimeRaw;
+    const thumbnailStyle = String(req.body.thumbnailStyle || 'gaming').toLowerCase();
+    if (!['gaming','podcast','neon','clean','minimal'].includes(thumbnailStyle)) throw new Error('Choose a supported thumbnail template.');
+    const thumbnailColor = String(req.body.thumbnailColor || overlayColor);
+    if (!/^#[0-9a-f]{6}$/i.test(thumbnailColor)) throw new Error('Choose a valid thumbnail title colour.');
     if (transcriptionId) {
       const transcript = getWorkspaceRecord(req, transcriptionJobs, transcriptionId);
       if (!transcript || transcript.status !== 'completed' || transcript.sourceId !== sourceId || !transcript.words.length) {
