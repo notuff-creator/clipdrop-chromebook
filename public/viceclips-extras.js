@@ -45,6 +45,7 @@
   if (nav) {
     nav.insertAdjacentHTML('beforeend',
       '<button type="button" data-extra-view="highlights"><span class="nav-icon">✦</span><span class="nav-text">Smart Highlights</span></button>' +
+      '<button type="button" data-extra-view="inspiration"><span class="nav-icon">✧</span><span class="nav-text">Inspiration</span></button>' +
       '<button type="button" data-extra-view="brand"><span class="nav-icon">◇</span><span class="nav-text">Brand Kit</span></button>' +
       '<button type="button" data-extra-view="social"><span class="nav-icon">↗</span><span class="nav-text">Social Studio</span></button>' +
       '<button type="button" data-extra-view="team"><span class="nav-icon">◎</span><span class="nav-text">Team Workspace</span></button>'
@@ -52,6 +53,7 @@
     nav.querySelectorAll('[data-extra-view]').forEach(button => {
       button.addEventListener('click', () => showExtra(button.dataset.extraView,
         button.dataset.extraView === 'highlights' ? 'Smart Highlights' :
+        button.dataset.extraView === 'inspiration' ? 'Inspiration Gallery' :
         button.dataset.extraView === 'brand' ? 'Brand Kit' :
         button.dataset.extraView === 'team' ? 'Team Workspace' : 'Social Studio'));
     });
@@ -170,6 +172,59 @@
     );
   }
 
+
+  if (main && !$('view-inspiration')) {
+    main.insertAdjacentHTML('beforeend',
+      '<section class="view vc-extra-view" id="view-inspiration">' +
+        '<div class="vc-extra-head"><div><div class="eyebrow">CREATOR PROMPT LIBRARY</div><h1>Inspiration Gallery</h1><p>Choose a starting recipe for AI Producer. Each prompt can be edited in AI Studio before you run it.</p></div><span class="vc-extra-tag">PROMPT RECIPES</span></div>' +
+        '<div class="vc-inspiration-callout"><b>ClipAnything · custom instructions</b><span>Pick a recipe below or write your own instructions. ViceClips analyzes the transcript and returns timestamped candidate moments for you to review.</span></div>' +
+        '<div class="vc-inspiration-grid" id="vcInspirationGrid"><div class="vc-empty">Loading creator prompts…</div></div>' +
+        '<section class="vc-panel vc-inspiration-custom"><div class="vc-ai-cardhead"><div><h2>Build your own prompt</h2><p>Tell ViceClips exactly what moments to look for.</p></div><span class="vc-ai-step">CUSTOM</span></div>' +
+          '<div class="vc-field"><label for="vcInspirationType">CONTENT TYPE</label><select id="vcInspirationType"><option value="gaming">Gaming</option><option value="podcast">Podcast</option><option value="streamer">Streaming</option><option value="sports">Sports</option><option value="tutorial">Tutorial</option><option value="general" selected>General</option></select></div>' +
+          '<div class="vc-field"><label for="vcInspirationPrompt">YOUR INSTRUCTIONS</label><textarea id="vcInspirationPrompt" maxlength="500" placeholder="Example: Find the 5 most surprising reactions, keep the complete setup and payoff, and skip introductions."></textarea></div>' +
+          '<button class="vc-action" id="vcInspirationUseCustom" type="button">Use custom prompt in AI Studio</button>' +
+        '</section>' +
+      '</section>'
+    );
+    renderInspirationGallery();
+  }
+
+
+  const inspirationPrompts = [
+    {title:'The impossible clutch',category:'Gaming',contentType:'gaming',description:'Find a complete high-pressure play with a clear setup and payoff.',instructions:'Find the most impressive clutch plays, close fights, last-second escapes and comebacks. Include enough lead-in to understand the situation and keep the full payoff. Skip routine gameplay.'},
+    {title:'Funny fails and reactions',category:'Gaming',contentType:'gaming',description:'Prioritize surprising mistakes, funny reactions and unexpected outcomes.',instructions:'Find the funniest fails, unexpected glitches, surprising reactions and moments where the outcome is genuinely entertaining. Include the reaction after the moment and avoid clips that need too much context.'},
+    {title:'The strongest podcast take',category:'Podcast',contentType:'podcast',description:'Find a clear opinion or surprising statement with enough context.',instructions:'Find the most interesting, bold or surprising statements. Include the question or setup if needed, preserve the complete point and avoid clipping a sentence before its explanation.'},
+    {title:'The story with a payoff',category:'Podcast',contentType:'podcast',description:'Find personal stories with a turning point or satisfying ending.',instructions:'Find stories with a strong opening, clear turning point and satisfying payoff. Keep the full story arc when possible, including the final reveal or lesson. Avoid introductions and unfinished anecdotes.'},
+    {title:'Streamer peak moment',category:'Streaming',contentType:'streamer',description:'Find strong reactions, chat moments and exciting live events.',instructions:'Find high-energy streamer reactions, funny chat interactions, unexpected live events and moments with a visible emotional response. Include the event that triggered the reaction and the payoff afterward.'},
+    {title:'The decisive sports moment',category:'Sports',contentType:'sports',description:'Find a decisive action or turning point in the match.',instructions:'Find the most decisive plays, skillful actions, momentum shifts and exciting finishes. Preserve the build-up and immediate reaction. Prefer moments that are understandable without the entire match.'},
+    {title:'The satisfying aha moment',category:'Tutorial',contentType:'tutorial',description:'Find an explanation or demonstration that teaches one useful idea.',instructions:'Find concise explanations, practical demonstrations and aha moments that solve a clear problem. Include the problem and the useful result. Avoid long introductions and incomplete instructions.'},
+    {title:'The best general story',category:'General',contentType:'general',description:'Look for an interesting hook, emotional beat and complete ending.',instructions:'Find distinct moments with a strong hook, surprise, humor, useful insight or emotional payoff. Preserve enough context to make each clip understandable and finish on a complete thought.'}
+  ];
+
+  function renderInspirationGallery() {
+    const root=$('vcInspirationGrid');if(!root)return;
+    root.innerHTML='';
+    inspirationPrompts.forEach((item,index)=>{
+      const card=document.createElement('article');card.className='vc-inspiration-card';
+      const number=document.createElement('span');number.className='vc-inspiration-number';number.textContent=String(index+1).padStart(2,'0');
+      const category=document.createElement('span');category.className='vc-extra-tag';category.textContent=item.category.toUpperCase();
+      const title=document.createElement('h3');title.textContent=item.title;
+      const description=document.createElement('p');description.textContent=item.description;
+      const prompt=document.createElement('p');prompt.className='vc-inspiration-prompt';prompt.textContent=item.instructions;
+      const button=document.createElement('button');button.type='button';button.className='vc-action';button.textContent='Use this prompt';
+      button.addEventListener('click',()=>useInspirationPrompt(item.contentType,item.instructions));
+      card.append(number,category,title,description,prompt,button);root.append(card);
+    });
+  }
+
+  function useInspirationPrompt(contentType,instructions) {
+    const type=$('vcAiContentType'),prompt=$('vcAiInstructions');
+    if(type)type.value=contentType;
+    if(prompt)prompt.value=instructions;
+    const studio=document.querySelector('.nav [data-ai-view="studio"]');
+    if(studio)studio.click();
+    if(window.notify)window.notify('Inspiration prompt loaded in AI Studio. Choose a source and generate a transcript first.');
+  }
 
   async function loadTeamWorkspace() {
     const membersRoot=$('vcTeamMembers');
