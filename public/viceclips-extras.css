@@ -88,3 +88,24 @@
 :root[data-theme="light"] .vc-footer-note{color:#77859a}
 @media(max-width:900px){.vc-layout{grid-template-columns:1fr}.vc-extra-head{align-items:flex-start;flex-direction:column}.vc-stat-row{gap:7px}.vc-stat{padding:10px}}
 @media(max-width:560px){.vc-panel{padding:15px}.vc-result{grid-template-columns:36px minmax(0,1fr);gap:9px}.vc-result-rank{width:35px;height:35px}.vc-result-actions{grid-column:1/-1;justify-content:flex-start}.vc-stat strong{font-size:17px}}
+
+
+.vc-calendar-panel .vc-calendar-form{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.vc-calendar-panel .vc-field{min-width:0}
+.vc-calendar-list{display:grid;gap:9px;margin-top:14px}
+.vc-calendar-item{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;padding:13px;border:1px solid #ffffff14;border-radius:13px;background:#ffffff05}
+.vc-calendar-main{min-width:0;flex:1;display:grid;gap:4px}
+.vc-calendar-main strong{font-size:11px;color:#f0f2f6}
+.vc-calendar-main small{font-size:9px;color:#9fa8b7}
+.vc-calendar-main p{margin:4px 0;color:#c6ccd6;font-size:10px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+.vc-calendar-status{width:max-content;padding:3px 7px;border:1px solid #ffffff1b;border-radius:20px;font-size:8px;color:#c8d0dc}
+.vc-calendar-status.published{color:#9ed5b2;border-color:#78c89b38;background:#78c89b0c}
+.vc-calendar-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.vc-calendar-actions .vc-action{font-size:9px;padding:7px 9px;white-space:nowrap}
+:root[data-theme="light"] .vc-calendar-item{background:#f8fafc;border-color:#e0e5ec}
+:root[data-theme="light"] .vc-calendar-main strong{color:#2d3d52}
+:root[data-theme="light"] .vc-calendar-main small{color:#718095}
+:root[data-theme="light"] .vc-calendar-main p{color:#53647b}
+:root[data-theme="light"] .vc-calendar-status{color:#526177;border-color:#d5dde7}
+:root[data-theme="light"] .vc-calendar-status.published{color:#28744a;border-color:#c9e8d3;background:#eff9f2}
+@media(max-width:640px){.vc-calendar-panel .vc-calendar-form{grid-template-columns:1fr}.vc-calendar-item{flex-direction:column}.vc-calendar-actions{justify-content:flex-start}}
