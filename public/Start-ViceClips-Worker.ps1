@@ -683,7 +683,13 @@ function Invoke-ClipJob($Job) {
         # Create a share-ready thumbnail from the finished clip before marking the MP4 complete.
         try {
             $thumbnailPath = Join-Path $jobDir 'thumbnail.jpg'
-            $thumbnailTime = [Math]::Max(0.1, [Math]::Min($clipDuration - 0.1, $clipDuration * 0.42))
+            $thumbnailTime = $clipDuration * 0.42
+            if ($null -ne $Job.thumbnailTime) {
+                $selectedThumbnailTime = 0.0
+                $hasSelectedThumbnailTime = [double]::TryParse([string]$Job.thumbnailTime, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$selectedThumbnailTime)
+                if ($hasSelectedThumbnailTime) { $thumbnailTime = $selectedThumbnailTime }
+            }
+            $thumbnailTime = [Math]::Max(0.1, [Math]::Min($clipDuration - 0.1, $thumbnailTime))
             $thumbnailTimeText = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.###}', $thumbnailTime)
             $thumbnailFilter = 'scale=iw:ih,setsar=1'
             $thumbnailTitle = [string]$Job.thumbnailText
