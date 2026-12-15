@@ -621,3 +621,46 @@ test('generated WAV assets can be attached to a clip with B-roll and voiceover t
   app.locals.jobs.delete(brollId);
   fs.rmSync(rootDir,{recursive:true,force:true});
 });
+
+
+test('legacy invite workspace cannot read sources or clips owned by another customer workspace', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(),'viceclips-workspace-scope-'));
+  const sourcePath = path.join(dir,'private-source.mp4');
+  fs.writeFileSync(sourcePath, Buffer.from('workspace-private-source'));
+  const sourceId = 'account-private-source-fixture';
+  const clipId = 'account-private-clip-fixture';
+  app.locals.jobs.set(sourceId, {
+    id:sourceId, workspaceId:'workspace-customer-a', status:'completed',
+    filePath:sourcePath, filename:'private-source.mp4', audioOnly:false, createdAt:Date.now(), dir
+  });
+  app.locals.clips.set(clipId, {
+    id:clipId, workspaceId:'workspace-customer-a', status:'completed',
+    filePath:sourcePath, filename:'private-clip.mp4', createdAt:Date.now(), dir
+  });
+  try {
+    const status = await call('/api/status/'+sourceId,{headers:auth()});
+    assert.equal(status.status,404);
+    const sourceTicket = await call('/api/file-ticket/'+sourceId,{method:'POST',headers:auth()});
+    assert.equal(sourceTicket.status,404);
+    const highlights = await call('/api/highlights',{
+      method:'POST',
+      headers:auth({'Content-Type':'application/json'}),
+      body:JSON.stringify({sourceId,clipCount:3,clipSeconds:30,rightsConfirmed:true})
+    });
+    assert.equal(highlights.status,400);
+    const clipStatus = await call('/api/clip/'+clipId,{headers:auth()});
+    assert.equal(clipStatus.status,404);
+    const clipTicket = await call('/api/clip/'+clipId+'/file-ticket',{method:'POST',headers:auth()});
+    assert.equal(clipTicket.status,404);
+    const crossWorkspaceRender = await call('/api/clip',{
+      method:'POST',
+      headers:auth({'Content-Type':'application/json'}),
+      body:JSON.stringify({sourceId,start:0,end:10,aspectRatio:'9:16'})
+    });
+    assert.equal(crossWorkspaceRender.status,400);
+  } finally {
+    app.locals.jobs.delete(sourceId);
+    app.locals.clips.delete(clipId);
+    fs.rmSync(dir,{recursive:true,force:true});
+  }
+});
