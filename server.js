@@ -15,6 +15,7 @@ const { QUALITY, buildYtDlpArgs, cleanError, createProgressParser, readFinalPath
 const { buildSceneSuggestions } = require('./highlight-engine');
 const { normalizeTranscriptWords, buildTimedTranscript, validateAiSuggestions, buildAssCaptions } = require('./transcription-engine');
 const { getPool, ensureSchema, closePool } = require('./database');
+const { buildFcpxml } = require('./project-xml');
 const { promisify } = require('util');
 const scryptAsync = promisify(crypto.scrypt);
 
@@ -2452,6 +2453,28 @@ app.get('/api/clip/:id',privateApi,(req,res) => {
   const c = getWorkspaceRecord(req, clips, req.params.id);
   if (!c) return res.status(404).json({error:'Clip job not found or expired.'});
   res.json({id:c.id,status:c.status,progress:c.progress,message:c.message,error:c.error || null,filename:c.filename,aspectRatio:c.aspectRatio || '9:16',captionsEnabled:!!c.transcriptionId,thumbnailReady:!!c.thumbnailPath});
+});
+
+
+app.get('/api/clip/:id/edit-xml', privateApi, (req, res) => {
+  try {
+    const clip = getWorkspaceRecord(req, clips, req.params.id);
+    if (!clip || clip.status !== 'completed' || !clip.filePath) {
+      return res.status(404).json({ error: 'Render a clip before exporting its editing timeline.' });
+    }
+    const source = getWorkspaceRecord(req, jobs, clip.sourceId);
+    if (!source) return res.status(404).json({ error: 'The original video source has expired. The XML timeline cannot be created.' });
+    const brollSource = clip.brollSourceId ? getWorkspaceRecord(req, jobs, clip.brollSourceId) : null;
+    const voiceover = clip.voiceoverAssetId ? getWorkspaceRecord(req, voiceoverAssets, clip.voiceoverAssetId) : null;
+    const xml = buildFcpxml(clip, source, brollSource, voiceover);
+    const filename = 'ViceClips-' + clip.id + '.fcpxml';
+    res.setHeader('Content-Type','application/xml; charset=utf-8');
+    res.setHeader('Content-Disposition','attachment; filename="' + filename + '"');
+    res.setHeader('Cache-Control','private, no-store');
+    res.send(xml);
+  } catch (error) {
+    apiError(res, error, 400);
+  }
 });
 
 app.post('/api/clip/:id/thumbnail-ticket',privateApi,(req,res) => {
