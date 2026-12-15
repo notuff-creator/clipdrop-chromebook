@@ -820,3 +820,58 @@ test('REST API and MCP endpoints reject requests without a scoped API key', asyn
   });
   assert.equal(mcp.status,401);
 });
+
+
+test('AI Producer and AI B-roll planning are available in AI Studio', async () => {
+  const [scriptResponse, styleResponse] = await Promise.all([
+    call('/viceclips-ai.js'),
+    call('/viceclips-ai.css')
+  ]);
+  assert.equal(scriptResponse.status,200);
+  assert.equal(styleResponse.status,200);
+  const script=await scriptResponse.text();
+  const style=await styleResponse.text();
+  assert.match(script,/vcAiProducer/);
+  assert.match(script,/obtainProducerTranscript/);
+  assert.match(script,/obtainProducerHighlights/);
+  assert.match(script,/renderProducerSuggestion/);
+  assert.match(script,/api\/ai-broll\/suggestions/);
+  assert.match(script,/vcAiSuggestBroll/);
+  assert.match(style,/vc-ai-producer-results/);
+  assert.match(style,/vc-ai-broll-suggestions/);
+});
+
+test('AI B-roll planning gives a clear setup response when Groq is not configured', async () => {
+  const previousSpecific=process.env.VICECLIPS_GROQ_API_KEY;
+  const previousGeneric=process.env.GROQ_API_KEY;
+  delete process.env.VICECLIPS_GROQ_API_KEY;
+  delete process.env.GROQ_API_KEY;
+  try {
+    const response=await call('/api/ai-broll/suggestions',{
+      method:'POST',
+      headers:auth({'Content-Type':'application/json'}),
+      body:JSON.stringify({transcriptionId:'missing',start:0,end:30})
+    });
+    assert.equal(response.status,503);
+    assert.match((await response.json()).error,/VICECLIPS_GROQ_API_KEY/);
+  } finally {
+    if(previousSpecific===undefined)delete process.env.VICECLIPS_GROQ_API_KEY;
+    else process.env.VICECLIPS_GROQ_API_KEY=previousSpecific;
+    if(previousGeneric===undefined)delete process.env.GROQ_API_KEY;
+    else process.env.GROQ_API_KEY=previousGeneric;
+  }
+});
+
+test('persistent Social Scheduler is restricted to a signed-in personal workspace', async () => {
+  const [list, create] = await Promise.all([
+    call('/api/calendar/posts',{headers:auth()}),
+    call('/api/calendar/posts',{
+      method:'POST',
+      headers:auth({'Content-Type':'application/json'}),
+      body:JSON.stringify({platform:'TikTok',caption:'Test scheduled caption',scheduledAt:new Date(Date.now()+3600000).toISOString()})
+    })
+  ]);
+  assert.equal(list.status,403);
+  assert.equal(create.status,403);
+  assert.match((await list.json()).error,/personal workspace/);
+});
