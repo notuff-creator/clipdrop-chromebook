@@ -683,7 +683,15 @@ function Invoke-ClipJob($Job) {
         # Create a share-ready thumbnail from the finished clip before marking the MP4 complete.
         try {
             $thumbnailPath = Join-Path $jobDir 'thumbnail.jpg'
-            $thumbnailTime = [Math]::Max(0.1, [Math]::Min($clipDuration - 0.1, $clipDuration * 0.42))
+            $thumbnailTime = $null
+            if ($null -ne $Job.thumbnailTime) {
+                $parsedThumbnailTime = 0.0
+                if ([double]::TryParse([string]$Job.thumbnailTime, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$parsedThumbnailTime)) {
+                    $thumbnailTime = $parsedThumbnailTime
+                }
+            }
+            if ($null -eq $thumbnailTime) { $thumbnailTime = $clipDuration * 0.42 }
+            $thumbnailTime = [Math]::Max(0.1, [Math]::Min($clipDuration - 0.1, [double]$thumbnailTime))
             $thumbnailTimeText = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.###}', $thumbnailTime)
             $thumbnailFilter = 'scale=iw:ih,setsar=1'
             $thumbnailTitle = [string]$Job.thumbnailText
@@ -695,7 +703,145 @@ function Invoke-ClipJob($Job) {
                 if (-not (Test-Path -LiteralPath $thumbnailFont)) { $thumbnailFont = Join-Path $env:WINDIR 'Fonts\arial.ttf' }
                 $safeThumbnailTitle = ConvertTo-FfmpegFilterPath $thumbnailTitlePath
                 $safeThumbnailFont = ConvertTo-FfmpegFilterPath $thumbnailFont
-                $thumbnailFilter = "drawtext=fontfile='$safeThumbnailFont':textfile='$safeThumbnailTitle':fontcolor=white:fontsize=64:borderw=4:bordercolor=black:box=1:boxcolor=black@0.55:boxborderw=20:x=(w-text_w)/2:y=h*0.70,setsar=1"
+
+                $thumbnailStyle = [string]$Job.thumbnailStyle
+                $thumbnailFontSize = 64
+                $thumbnailBorder = 4
+                $thumbnailBox = '1'
+                $thumbnailBoxColor = 'black@0.55'
+                $thumbnailBorderColor = 'black'
+                $thumbnailY = 'h*0.70'
+                switch ($thumbnailStyle) {
+                    'podcast' {
+                        $thumbnailFontSize = 48
+                        $thumbnailBorder = 2
+                        $thumbnailBox = '1'
+                        $thumbnailBoxColor = 'black@0.48'
+                        $thumbnailY = 'h*0.76'
+                    }
+                    'neon' {
+                        $thumbnailFontSize = 72
+                        $thumbnailBorder = 5
+                        $thumbnailBox = '1'
+                        $thumbnailBoxColor = 'black@0.72'
+                        $thumbnailBorderColor = '0xB56CFF'
+                        $thumbnailY = 'h*0.68'
+                    }
+                    'clean' {
+                        $thumbnailFontSize = 56
+                        $thumbnailBorder = 3
+                        $thumbnailBox = '1'
+                        $thumbnailBoxColor = 'black@0.30'
+                        $thumbnailY = 'h*0.78'
+                    }
+                    'minimal' {
+                        $thumbnailFontSize = 52
+                        $thumbnailBorder = 3
+                        $thumbnailBox = '0'
+                        $thumbnailBoxColor = 'black@0'
+                        $thumbnailY = 'h*0.80'
+                    }
+                    default {
+                        $thumbnailFontSize = 68
+                        $thumbnailBorder = 5
+                        $thumbnailBox = '1'
+                        $thumbnailBoxColor = 'black@0.62'
+                        $thumbnailY = 'h*0.70'
+                    }
+                }
+                $thumbnailColor = [string]$Job.thumbnailColor
+                if ($thumbnailColor -notmatch '^#[0-9a-fA-F]{6}
+            & $FfmpegPath -hide_banner -loglevel error -y -ss $thumbnailTimeText -i $outputPath -frames:v 1 -vf $thumbnailFilter -q:v 2 -update 1 $thumbnailPath 2>&1 | ForEach-Object { }
+            if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $thumbnailPath) -and (Get-Item -LiteralPath $thumbnailPath).Length -gt 128) {
+                $thumbnailUri = $script:ServerUrl.TrimEnd('/') + '/api/worker/clips/' + $jobId + '/thumbnail'
+                Invoke-WebRequest -UseBasicParsing -Uri $thumbnailUri -Method Put -Headers $headers -ContentType 'image/jpeg' -InFile $thumbnailPath -TimeoutSec 180
+                Write-Status 'Generated a share-ready clip thumbnail.'
+            } else {
+                Write-Status 'Thumbnail extraction failed; the finished MP4 will still be uploaded.'
+            }
+        } catch {
+            Write-Status ('Thumbnail generation failed; continuing with the finished MP4: ' + $_.Exception.Message)
+        }
+
+        Send-WorkerTaskProgress -Path ('/api/worker/clips/' + $jobId + '/progress') -Progress 92 -Message 'Uploading finished clip to ViceClips'
+        $uploadUri = $script:ServerUrl.TrimEnd('/') + '/api/worker/clips/' + $jobId + '/file'
+        $uploadHeaders = @{
+            Authorization = 'Bearer ' + $script:WorkerToken
+            'X-ViceClips-Filename' = [Uri]::EscapeDataString('ViceClips-' + $jobId + '.mp4')
+        }
+        $uploaded = Invoke-WebRequest -UseBasicParsing -Uri $uploadUri -Method Put -Headers $uploadHeaders -ContentType 'application/octet-stream' -InFile $outputPath -TimeoutSec 1800
+        if ($uploaded.StatusCode -lt 200 -or $uploaded.StatusCode -ge 300) { throw 'ViceClips did not accept the finished clip.' }
+        Write-Status ('Clip render completed: ' + $jobId)
+    } catch {
+        $message = $_.Exception.Message
+        Write-Status ('Clip render failed: ' + $message)
+        try {
+            $null = Invoke-ViceClipsApi -Method 'POST' -Path ('/api/worker/clips/' + $jobId + '/fail') -Body @{ error = $message }
+        } catch { Write-Status 'Could not report the clip render failure.' }
+    } finally {
+        Remove-Item -LiteralPath $jobDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+try {
+    if (-not $IsWindows -and $env:OS -ne 'Windows_NT') { throw 'This helper is for Windows 10 or Windows 11.' }
+    if ([Environment]::Is64BitOperatingSystem -ne $true) { throw 'This helper requires 64-bit Windows.' }
+    New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
+
+    # The downloaded helper is configured by the ViceClips website that served it.
+    # Do not silently reuse a saved URL from a previous host; the worker must pair
+    # with the same backend that issued the one-time pairing code.
+    $script:ServerUrl = $DefaultServerUrl.TrimEnd('/')
+    if (Test-Path -LiteralPath $ConfigPath) {
+        try {
+            $saved = Get-Content -LiteralPath $ConfigPath -Raw | ConvertFrom-Json
+            if ($saved.serverUrl -and ([string]$saved.serverUrl).TrimEnd('/') -ne $script:ServerUrl) {
+                Write-Status ('Switching this helper from ' + [string]$saved.serverUrl + ' to ' + $script:ServerUrl + '. A new pairing code will be required.')
+            }
+        } catch { }
+    }
+
+    Connect-Worker
+    Install-WorkerTools
+
+    if (-not $Background) {
+        Install-WorkerAutoStart
+        Write-Status 'The central Windows host is now installed as a background task.'
+        Write-Status 'You can close this PowerShell window. Website visitors do not need to install anything.'
+        exit 0
+    }
+
+    Write-Status 'ViceClips central Windows host is running in the background.'
+    while ($true) {
+        try {
+            $null = Invoke-ViceClipsApi -Method 'POST' -Path '/api/worker/heartbeat'
+            $next = Invoke-ViceClipsApi -Method 'GET' -Path '/api/worker/next'
+            if ($next.job) {
+                switch ([string]$next.job.jobType) {
+                    'analysis' { Invoke-HighlightScan $next.job }
+                    'transcription' { Invoke-Transcription $next.job }
+                    'clip' { Invoke-ClipJob $next.job }
+                    default { Invoke-DownloadJob $next.job }
+                }
+            } else {
+                Start-Sleep -Seconds 3
+            }
+        } catch {
+            Write-Status ('Connection issue: ' + $_.Exception.Message)
+            Start-Sleep -Seconds 8
+        }
+    }
+} catch {
+    Write-Status ('ViceClips Windows host could not start: ' + $_.Exception.Message)
+    if (-not $Background) {
+        Write-Host 'See the message above, then close this window.'
+        Read-Host 'Press Enter to exit' | Out-Null
+    }
+    exit 1
+}
+) { $thumbnailColor = '#ffffff' }
+                $thumbnailFfmpegColor = '0x' + $thumbnailColor.Substring(1)
+                $thumbnailFilter = "drawtext=fontfile='$safeThumbnailFont':textfile='$safeThumbnailTitle':fontcolor=$thumbnailFfmpegColor:fontsize=$thumbnailFontSize:borderw=$thumbnailBorder:bordercolor=$thumbnailBorderColor:box=$thumbnailBox:boxcolor=$thumbnailBoxColor:boxborderw=20:x=(w-text_w)/2:y=$thumbnailY,setsar=1"
             }
             & $FfmpegPath -hide_banner -loglevel error -y -ss $thumbnailTimeText -i $outputPath -frames:v 1 -vf $thumbnailFilter -q:v 2 -update 1 $thumbnailPath 2>&1 | ForEach-Object { }
             if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $thumbnailPath) -and (Get-Item -LiteralPath $thumbnailPath).Length -gt 128) {
