@@ -1229,7 +1229,7 @@ async function apiKeyAuth(req, res, next) {
   try {
     const tokenHash = crypto.createHash('sha256').update(match[1]).digest();
     const result = await pool.query(
-      'SELECT id, workspace_id, created_by, scopes FROM vc_api_keys WHERE token_hash = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now()) LIMIT 1',
+      'SELECT k.id, k.workspace_id, k.created_by, k.scopes FROM vc_api_keys k JOIN vc_workspace_members m ON m.workspace_id = k.workspace_id AND m.user_id = k.created_by WHERE k.token_hash = $1 AND k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at > now()) LIMIT 1',
       [tokenHash]
     );
     if (!result.rows.length) return res.status(401).json({ error: 'This API key is invalid, revoked or expired.' });
@@ -1264,9 +1264,7 @@ app.get('/api/developer/keys', privateApi, async (req, res) => {
 });
 
 app.post('/api/developer/keys', privateApi, async (req, res) => {
-  if (!req.userId || !req.workspaceId || req.workspaceId === 'legacy-shared') {
-    return res.status(403).json({ error: 'Sign in with a personal account to create API keys.' });
-  }
+  if (!requireTeamAdmin(req, res)) return;
   try {
     const label = String(req.body.label || 'ViceClips integration').trim().slice(0,60);
     const requested = Array.isArray(req.body.scopes) ? req.body.scopes : ['workspace:read','jobs:read','clips:read'];
@@ -1299,9 +1297,7 @@ app.post('/api/developer/keys', privateApi, async (req, res) => {
 });
 
 app.delete('/api/developer/keys/:id', privateApi, async (req, res) => {
-  if (!req.userId || !req.workspaceId || req.workspaceId === 'legacy-shared') {
-    return res.status(403).json({ error: 'Sign in with a personal account to revoke API keys.' });
-  }
+  if (!requireTeamAdmin(req, res)) return;
   try {
     const result = await getPool().query(
       'UPDATE vc_api_keys SET revoked_at = now() WHERE id = $1 AND workspace_id = $2 AND revoked_at IS NULL RETURNING id',
@@ -1475,11 +1471,16 @@ async function executeMcpTool(req, name, args) {
 app.post('/mcp', apiKeyAuth, async (req, res) => {
   const origin=String(req.get('Origin')||'');
   if(origin){
-    const allowed=new Set([String(process.env.VICECLIPS_MCP_ALLOWED_ORIGINS||'').split(',').map(x=>x.trim()).filter(Boolean)]);
+    const configuredOrigins=String(process.env.VICECLIPS_MCP_ALLOWED_ORIGINS||'').split(',').map(x=>x.trim()).filter(Boolean);
+    const allowed=new Set(configuredOrigins);
     let sameOrigin='';
-    try { sameOrigin=(req.protocol||'https')+'://'+String(req.get('host')||''); } catch {}
-    if(origin!=='null' && !allowed.has(origin) && origin!==sameOrigin) return res.status(403).json(mcpRpcError(null,-32000,'Origin is not allowed for the ViceClips MCP endpoint.'));
+    try {
+      const forwarded=String(req.get('x-forwarded-proto')||'').split(',')[0].trim();
+      const protocol=forwarded==='https'||forwarded==='http'?forwarded:(req.secure?'https':'http');
+      sameOrigin=protocol+'://'+String(req.get('host')||'');
+    } catch {}
     if(origin==='null') return res.status(403).json(mcpRpcError(null,-32000,'Opaque origins are not allowed.'));
+    if(!allowed.has(origin) && origin!==sameOrigin) return res.status(403).json(mcpRpcError(null,-32000,'Origin is not allowed for the ViceClips MCP endpoint.'));
   }
   const protocol=String(req.get('MCP-Protocol-Version')||'');
   if(protocol!==MCP_PROTOCOL_VERSION) return res.status(400).json(mcpRpcError(req.body&&req.body.id||null,-32600,'Unsupported or missing MCP-Protocol-Version. Supported version: '+MCP_PROTOCOL_VERSION+'.'));
