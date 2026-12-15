@@ -2082,15 +2082,19 @@ app.post('/api/transcriptions', privateApi, async (req, res) => {
       return res.status(200).json({ id: existing.id, status: existing.status, reused: true });
     }
     const id = crypto.randomUUID();
+    const creditReservationKey = 'transcription:' + id;
+    const creditReservation = await reserveWorkspaceCredits(req.workspaceId,10,'Video transcription',creditReservationKey,{sourceId});
     const task = {
-      id, sourceId, language, workspaceId:req.workspaceId || 'legacy-shared', status: 'queued', progress: 0, message: 'Waiting for your Windows host',
+      id, sourceId, language, workspaceId:req.workspaceId || 'legacy-shared',
+      creditReservationKey, creditsReserved:creditReservation.charged?creditReservation.amount:0,
+      status: 'queued', progress: 0, message: 'Waiting for your Windows host',
       words: [], transcriptText: '', duration: 0, chunkCount: 0, nextChunkIndex: 0,
       createdAt: Date.now()
     };
     transcriptionJobs.set(id, task);
     res.status(202).json({ id, status: task.status, message: task.message });
   } catch (error) {
-    apiError(res, error, 400);
+    apiError(res, error, error && error.code === 'INSUFFICIENT_CREDITS' ? 402 : 400);
   }
 });
 
