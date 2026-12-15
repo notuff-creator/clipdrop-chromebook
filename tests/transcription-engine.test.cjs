@@ -61,3 +61,15 @@ test('builds styled ASS captions relative to a selected clip', () => {
 test('formats subtitle timestamps as ASS time', () => {
   assert.equal(assTime(65.23), '0:01:05.23');
 });
+
+
+test('builds branded ASS caption presets for gaming, podcasts and neon styles', () => {
+  const words = [{word:'Test',start:0,end:.4}];
+  const gaming = buildAssCaptions(words,{clipStart:0,clipEnd:2,style:'gaming'});
+  const podcast = buildAssCaptions(words,{clipStart:0,clipEnd:2,style:'podcast'});
+  const neon = buildAssCaptions(words,{clipStart:0,clipEnd:2,style:'neon'});
+  assert.match(gaming,/Style: Default,Arial Black,62/);
+  assert.match(podcast,/Style: Default,Arial,44/);
+  assert.match(neon,/Style: Default,Arial Black,56/);
+  assert.match(gaming,/Dialogue:/);
+});
