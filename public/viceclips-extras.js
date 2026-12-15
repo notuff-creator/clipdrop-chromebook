@@ -361,7 +361,7 @@
     return (source && (source.title || source.filename) || 'My video').replace(/\.[a-z0-9]{2,5}$/i, '');
   }
 
-  function buildPostPack() {
+  async function buildPostPack() {
     const sources = getSources();
     const source = sources.find(item => item.id === $('vcSocialSource').value);
     const topic = $('vcSocialMoment').value.trim();
@@ -374,17 +374,82 @@
       return;
     }
     const platform = $('vcSocialPlatform').value;
-    const cleanTitle = topic.replace(/[.!?]+$/g, '').trim();
-    const hook = platform === 'YouTube Shorts' ? 'You need to see this: ' + cleanTitle :
-      platform === 'Instagram Reels' ? 'Wait for it — ' + cleanTitle :
-      'POV: ' + cleanTitle;
-    const tags = platform === 'YouTube Shorts'
-      ? '#Shorts #Gaming #Highlights'
-      : platform === 'Instagram Reels'
-        ? '#Reels #Gaming #Creator'
-        : '#TikTok #Gaming #FYP';
-    $('vcSocialOutput').value = hook + '\n\n' + titleFromSource(source) + '\n\n' + tags;
-    $('vcSocialStatus').textContent = 'Post pack drafted for ' + platform + '. Edit it before publishing.';
+    const button = $('vcGeneratePack');
+    button.disabled = true;
+    button.textContent = 'Writing with AI…';
+    $('vcSocialStatus').textContent = 'Creating a platform-specific title, caption and hashtags…';
+    try {
+      const data = await api('/api/social/copy','POST',{
+        platform,
+        moment:topic,
+        sourceTitle:titleFromSource(source),
+        contentType:'general',
+        tone:'engaging, natural, creator-friendly and not clickbait'
+      });
+      $('vcSocialOutput').value = data.title + '\n\n' + data.caption + '\n\n' + (data.hashtags || []).join(' ');
+      $('vcSocialStatus').textContent = 'AI post pack generated for ' + platform + '. Review and edit before publishing.';
+    } catch (error) {
+      const cleanTitle = topic.replace(/[.!?]+$/g, '').trim();
+      const fallback = platform === 'YouTube Shorts' ? 'You need to see this: ' + cleanTitle :
+        platform === 'Instagram Reels' ? 'Wait for it — ' + cleanTitle :
+        'POV: ' + cleanTitle;
+      const tags = platform === 'YouTube Shorts' ? '#Shorts #Highlights' :
+        platform === 'Instagram Reels' ? '#Reels #Creator' : '#TikTok #FYP';
+      $('vcSocialOutput').value = fallback + '\n\n' + titleFromSource(source) + '\n\n' + tags;
+      $('vcSocialStatus').textContent = 'AI writing is unavailable (' + (error.message || 'provider not configured') + '). A basic editable draft was created instead.';
+    } finally {
+      button.disabled = false;
+      button.textContent = 'Create post pack';
+    }
+  }
+
+  async function generateHooks() {
+    const topic = $('vcHookTopic').value.trim();
+    const root = $('vcHookList');
+    if (!topic) {
+      root.innerHTML = '<div class="vc-empty">Add a short description of the moment first.</div>';
+      return;
+    }
+    const button = $('vcGenerateHooks');
+    button.disabled = true;
+    button.textContent = 'Writing hooks…';
+    root.innerHTML = '<div class="vc-empty">AI is drafting different openings for this moment…</div>';
+    const platform = $('vcSocialPlatform') ? $('vcSocialPlatform').value : 'TikTok';
+    let hooks = [];
+    try {
+      const data = await api('/api/social/copy','POST',{
+        platform,
+        moment:topic,
+        contentType:'general',
+        tone:'short, punchy, curiosity-building, specific and not clickbait'
+      });
+      hooks = Array.isArray(data.hooks) ? data.hooks : [];
+    } catch {
+      const clean = topic.replace(/[.!?]+$/g, '');
+      hooks = [
+        'I did not expect this: ' + clean,
+        'Watch what happens when ' + clean.charAt(0).toLowerCase() + clean.slice(1),
+        'The moment everything changed: ' + clean,
+        'This is the part I keep replaying: ' + clean,
+        'Stay until the end: ' + clean
+      ];
+    }
+    root.innerHTML = '';
+    hooks.forEach(hook => {
+      const row = document.createElement('div');
+      row.className = 'vc-hook';
+      const text = document.createElement('p');
+      text.textContent = hook;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'vc-action secondary';
+      button.textContent = 'Copy';
+      button.addEventListener('click', () => copyText(hook));
+      row.append(text, button);
+      root.appendChild(row);
+    });
+    button.disabled = false;
+    button.textContent = 'Draft 5 hook ideas';
   }
 
 
