@@ -90,6 +90,13 @@
           '<div class="vc-field"><label for="vcAiBrollDuration">OVERLAY LENGTH (SECONDS)</label><input id="vcAiBrollDuration" type="number" min="1" max="30" step="0.1" value="6"></div></div>'+
           '<div class="vc-ai-actions"><button id="vcAiSuggestBroll" class="vc-action secondary" type="button" disabled>✦ Suggest B-roll scenes</button><span id="vcAiBrollStatus" class="vc-ai-status">Generate a transcript to create context-aware visual cutaway ideas.</span></div>'+
           '<div id="vcAiBrollSuggestions" class="vc-ai-broll-suggestions"><div class="vc-empty">AI B-roll ideas will appear here. Choose your own imported footage for the actual overlay.</div></div></div>'+
+      '<section class="vc-ai-timeline"><div class="vc-ai-cardhead"><div><h3>Timeline overview</h3><p>Review where each clip layer sits before rendering. Change the time fields above to update the tracks.</p></div><span class="vc-extra-tag">EDIT MAP</span></div>'+
+        '<div class="vc-ai-timeline-ruler"><span>0:00</span><span id="vcAiTimelineMid">0:15</span><span id="vcAiTimelineEnd">0:30</span></div>'+
+        '<div class="vc-ai-track"><span class="vc-ai-track-label">VIDEO</span><div class="vc-ai-track-lane"><div id="vcAiTimelineMain" class="vc-ai-track-segment main">Main clip</div></div></div>'+
+        '<div class="vc-ai-track"><span class="vc-ai-track-label">CAPTIONS</span><div class="vc-ai-track-lane"><div id="vcAiTimelineCaptions" class="vc-ai-track-segment captions">Word-timed captions</div></div></div>'+
+        '<div class="vc-ai-track"><span class="vc-ai-track-label">B-ROLL</span><div class="vc-ai-track-lane"><div id="vcAiTimelineBroll" class="vc-ai-track-segment broll" hidden>B-roll insert</div><span id="vcAiTimelineBrollEmpty" class="vc-ai-track-empty">No B-roll selected</span></div></div>'+
+        '<div class="vc-ai-track"><span class="vc-ai-track-label">VOICE</span><div class="vc-ai-track-lane"><div id="vcAiTimelineVoice" class="vc-ai-track-segment voice" hidden>Voiceover</div><span id="vcAiTimelineVoiceEmpty" class="vc-ai-track-empty">No voiceover selected</span></div></div>'+
+        '<div class="vc-ai-timeline-playhead"><input id="vcAiTimelinePlayhead" type="range" min="0" max="30" step="0.1" value="0"><span id="vcAiTimelineCurrent">00:00</span></div></section>'+
         '<div class="vc-ai-voice-track"><div class="vc-ai-cardhead"><div><h3>Voiceover audio track · optional</h3><p>Use a generated WAV segment, choose its start time and mix it over the source audio.</p></div><span class="vc-extra-tag">AUDIO LAYER</span></div>'+
           '<div class="vc-ai-settings vc-ai-voice-track-settings"><div class="vc-field"><label for="vcAiVoiceTrack">VOICEOVER SEGMENT</label><select id="vcAiVoiceTrack"><option value="">No voiceover</option></select></div>'+
           '<div class="vc-field"><label for="vcAiVoiceAt">START AT (CLIP SECONDS)</label><input id="vcAiVoiceAt" type="number" min="0" step="0.1" value="0"></div>'+
@@ -114,6 +121,7 @@
       '<p class="vc-footer-note">AI speech recognition, translation, voice generation and semantic highlight selection use the configured Groq AI service. Dubbing aligns generated speech to transcript phrase timestamps and creates a WAV track that can be mixed into a clip render. Speech timing and translation quality can vary; preview and review the dubbed audio before publishing. The video import and FFmpeg render remain on your paired Windows PC.</p>';
     main.appendChild(section);
     $('vcAiSource').addEventListener('change',sourceChanged);
+    updateTimeline();
     $('vcAiBrollSource').addEventListener('change',()=>{ $('vcAiBrollSourceStart').disabled=!$('vcAiBrollSource').value; $('vcAiBrollAt').disabled=!$('vcAiBrollSource').value; $('vcAiBrollDuration').disabled=!$('vcAiBrollSource').value; });
     $('vcAiSuggestBroll').addEventListener('click',suggestBroll);
     $('vcAiProducer').addEventListener('click',produceClips);
@@ -132,6 +140,11 @@
     $('vcAiUseTranscript').addEventListener('click',useTranscriptExcerpt);
     $('vcAiGenerateVoice').addEventListener('click',generateVoiceover);
     $('vcAiVoiceTrack').addEventListener('change',()=>{ if(!$('vcAiVoiceTrack').value) $('vcAiVoiceAt').value='0'; });
+    ['vcAiStart','vcAiEnd','vcAiBrollAt','vcAiBrollDuration','vcAiBrollSourceStart','vcAiVoiceAt'].forEach(id=>$(id).addEventListener('input',updateTimeline));
+    $('vcAiBrollSource').addEventListener('change',updateTimeline);
+    $('vcAiVoiceTrack').addEventListener('change',updateTimeline);
+    $('vcAiTimelinePlayhead').addEventListener('input',updateTimelinePlayhead);
+
   }
 
   function applyBrandSettings(force = false) {
@@ -235,6 +248,7 @@
     updateDubRange();
     setTranscriptStatus('Transcript ready · '+words.length.toLocaleString()+' timestamped words · '+formatTime(task.duration));
     if($('vcAiEnd')&&!$('vcAiEnd').value)$('vcAiEnd').value=Math.min(30,Number(task.duration)||30);
+    updateDubRange();updateTimeline();
   }
 
 
@@ -688,6 +702,55 @@
     return data;
   }
 
+
+
+  function setTimelineSegment(id, start, length, total, visible = true) {
+    const element=$(id);
+    if(!element)return;
+    if(!visible||!Number.isFinite(start)||!Number.isFinite(length)||length<=0||total<=0){
+      element.hidden=true;
+      return;
+    }
+    const left=Math.max(0,Math.min(100,(start/total)*100));
+    const width=Math.max(1,Math.min(100-left,(length/total)*100));
+    element.style.left=left+'%';
+    element.style.width=width+'%';
+    element.hidden=false;
+  }
+
+  function updateTimeline() {
+    if(!$('vcAiTimelineMain'))return;
+    const start=Math.max(0,Number($('vcAiStart').value)||0);
+    const end=Number($('vcAiEnd').value);
+    const total=Number.isFinite(end)&&end>start?end-start:30;
+    const mid=total/2;
+    $('vcAiTimelineMid').textContent=formatTime(start+mid);
+    $('vcAiTimelineEnd').textContent=formatTime(start+total);
+    setTimelineSegment('vcAiTimelineMain',0,total,total,true);
+    setTimelineSegment('vcAiTimelineCaptions',0,total,total,!!activeTranscript&&!!activeTranscript.words.length);
+    const brollSelected=!!$('vcAiBrollSource').value;
+    const brollAt=Math.max(0,Number($('vcAiBrollAt').value)||0);
+    const brollDuration=Math.max(0,Number($('vcAiBrollDuration').value)||0);
+    setTimelineSegment('vcAiTimelineBroll',brollAt,brollDuration,total,brollSelected&&brollDuration>0&&brollAt<total);
+    $('vcAiTimelineBrollEmpty').hidden=brollSelected;
+    const voiceId=$('vcAiVoiceTrack').value;
+    const asset=getVoiceoverAssets().find(item=>item.id===voiceId);
+    const voiceAt=Math.max(0,Number($('vcAiVoiceAt').value)||0);
+    const voiceDuration=asset&&Number(asset.durationSeconds)>0?Number(asset.durationSeconds):Math.max(0,total-voiceAt);
+    setTimelineSegment('vcAiTimelineVoice',voiceAt,voiceDuration,total,!!asset&&voiceAt<total);
+    $('vcAiTimelineVoiceEmpty').hidden=!!asset;
+    const playhead=$('vcAiTimelinePlayhead');
+    playhead.max=String(total);
+    if(Number(playhead.value)>total)playhead.value=String(total);
+    updateTimelinePlayhead();
+  }
+
+  function updateTimelinePlayhead() {
+    if(!$('vcAiTimelineCurrent')||!$('vcAiTimelinePlayhead'))return;
+    const start=Math.max(0,Number($('vcAiStart').value)||0);
+    const offset=Math.max(0,Number($('vcAiTimelinePlayhead').value)||0);
+    $('vcAiTimelineCurrent').textContent=formatTime(start+offset);
+  }
 
   function syncDubbingVoiceOptions() {
     const language=$('vcAiDubLanguage').value;
