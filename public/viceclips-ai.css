@@ -5,3 +5,12 @@
 .vc-ai-focus-field output{color:#f0f2f6;font-size:10px}
 .vc-ai-focus-field input[type=range]{accent-color:#e3e6ed;padding:0!important;cursor:pointer}
 :root[data-theme="light"] .vc-ai-focus-field output{color:#526177}
+
+
+.vc-ai-reframe-toggle{margin-top:9px!important;padding:11px 12px;border:1px solid #ffffff16;border-radius:11px;background:#ffffff05}
+.vc-ai-reframe-toggle span{display:grid;gap:3px}
+.vc-ai-reframe-toggle b{font-size:10px;color:#e9edf3}
+.vc-ai-reframe-toggle small{font-size:9px;color:#9da7b7;line-height:1.5}
+:root[data-theme="light"] .vc-ai-reframe-toggle{background:#f8fafc;border-color:#e0e5ec}
+:root[data-theme="light"] .vc-ai-reframe-toggle b{color:#2d3d52}
+:root[data-theme="light"] .vc-ai-reframe-toggle small{color:#718095}
