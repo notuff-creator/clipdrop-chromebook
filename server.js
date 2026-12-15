@@ -3511,7 +3511,7 @@ app.post('/api/clip', privateApi, async (req, res) => {
     const clip = {
       id, dir, sourceId, start, end, duration, aspectRatio, layout, workspaceId:req.workspaceId || 'legacy-shared',
       creditReservationKey, creditsReserved:creditReservation.charged?creditReservation.amount:0,
-      overlayText, overlayColor, audioEnhance, focalX, smartReframe, brollSourceId, brollSourceStart, brollAt, brollDuration, voiceoverAssetId, voiceoverAt, voiceoverVolume, transcriptionId, captionStyle, captionFont, thumbnailText,
+      overlayText, overlayColor, audioEnhance, focalX, smartReframe, brollSourceId, brollSourceStart, brollAt, brollDuration, voiceoverAssetId, voiceoverAt, voiceoverVolume, transcriptionId, captionStyle, captionFont, thumbnailText, thumbnailTime, thumbnailStyle, thumbnailColor,
       status: 'queued', progress: 0,
       message: onlineWindowsWorkers().length
         ? 'Queued for local Windows rendering'
