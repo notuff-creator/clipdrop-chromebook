@@ -532,10 +532,167 @@ function accountSlug(value) {
   return (slug || 'creator') + '-' + crypto.randomBytes(4).toString('hex');
 }
 
+function accountSlug(value) {
+  const slug = String(value || 'creator').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,36);
+  return (slug || 'creator') + '-' + crypto.randomBytes(4).toString('hex');
+}
+
 async function makePasswordHash(password) {
   const salt = crypto.randomBytes(16).toString('hex');
   const derived = await scryptAsync(password, salt, 64);
-  return 'scrypt
+  return ['scrypt', salt, Buffer.from(derived).toString('hex')].join('$');
+}
+
+async function verifyPassword(password, encoded) {
+  const parts = String(encoded || '').split('$');
+  if (parts.length !== 3 || parts[0] !== 'scrypt' || !/^[a-f0-9]{32}$/i.test(parts[1]) || !/^[a-f0-9]{128}$/i.test(parts[2])) return false;
+  const expected = Buffer.from(parts[2], 'hex');
+  const actual = Buffer.from(await scryptAsync(password, parts[1], 64));
+  return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+}
+
+async function createDatabaseSession(res, remember, role, identity) {
+  const expected = process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN || '';
+  const pool = getPool();
+  if (!pool || expected.length < 32) throw new Error('PostgreSQL and VICECLIPS_PRIVATE_ACCESS_TOKEN must be configured before creating an account session.');
+  const session = makeSessionValue(expected, remember, role, identity);
+  const tokenHash = crypto.createHash('sha256').update(session.value).digest();
+  await pool.query(
+    'INSERT INTO vc_sessions (user_id, token_hash, expires_at) VALUES ($1, $2, to_timestamp($3 / 1000.0))',
+    [identity.userId, tokenHash, session.expiresAt]
+  );
+  res.setHeader('Set-Cookie', sessionCookieHeader(session.value, remember));
+  res.setHeader('Cache-Control', 'no-store');
+  return session;
+}
+
+app.get('/api/accounts/status', (_req, res) => {
+  res.json({ enabled: !!getPool(), databaseConfigured: !!String(process.env.DATABASE_URL || '').trim() });
+});
+
+app.post('/api/accounts/register', async (req, res) => {
+  const pool = getPool();
+  if (!pool) return res.status(503).json({ error: 'Customer accounts need PostgreSQL. Add DATABASE_URL to the hosting environment and redeploy.' });
+  try {
+    await ensureSchema();
+    const email = String(req.body.email || '').trim().toLowerCase();
+    const displayName = String(req.body.displayName || '').trim().slice(0, 60);
+    const password = String(req.body.password || '');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || email.length > 254) throw new Error('Enter a valid email address.');
+    if (displayName.length < 2) throw new Error('Enter a name with at least two characters.');
+    if (password.length < 12 || password.length > 128) throw new Error('Use a password between 12 and 128 characters.');
+    if ((process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN || '').length < 32) throw new Error('The account signing key is not configured on the server.');
+    const passwordHash = await makePasswordHash(password);
+    const client = await pool.connect();
+    let user, workspace;
+    try {
+      await client.query('BEGIN');
+      const userResult = await client.query(
+        'INSERT INTO vc_users (email, password_hash, display_name) VALUES ($1, $2, $3) RETURNING id, email, display_name',
+        [email, passwordHash, displayName]
+      );
+      user = userResult.rows[0];
+      const workspaceResult = await client.query(
+        'INSERT INTO vc_workspaces (name, slug, owner_user_id) VALUES ($1, $2, $3) RETURNING id, name, slug',
+        [displayName + "'s Workspace", accountSlug(displayName), user.id]
+      );
+      workspace = workspaceResult.rows[0];
+      await client.query(
+        'INSERT INTO vc_workspace_members (workspace_id, user_id, role, joined_at) VALUES ($1, $2, $3, now())',
+        [workspace.id, user.id, 'owner']
+      );
+      await client.query('INSERT INTO vc_credit_accounts (workspace_id, balance) VALUES ($1, 0)', [workspace.id]);
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      if (error.code === '23505') return res.status(409).json({ error: 'An account with that email already exists. Sign in instead.' });
+      throw error;
+    } finally {
+      client.release();
+    }
+    const remember = req.body.remember !== false;
+    const session = await createDatabaseSession(res, remember, 'customer', { userId: user.id, workspaceId: workspace.id });
+    res.status(201).json({
+      authenticated: true,
+      account: { id: user.id, email: user.email, displayName: user.display_name },
+      workspace: { id: workspace.id, name: workspace.name, slug: workspace.slug },
+      remembered: remember,
+      expiresAt: session.expiresAt,
+      emailVerificationRequired: false
+    });
+  } catch (error) {
+    console.error('[accounts] registration failed:', error.message);
+    apiError(res, error, 400);
+  }
+});
+
+app.post('/api/accounts/login', async (req, res) => {
+  const pool = getPool();
+  if (!pool) return res.status(503).json({ error: 'Customer accounts need PostgreSQL. Add DATABASE_URL to the hosting environment and redeploy.' });
+  try {
+    await ensureSchema();
+    const email = String(req.body.email || '').trim().toLowerCase();
+    const password = String(req.body.password || '');
+    if (!email || !password) throw new Error('Enter your email and password.');
+    const userResult = await pool.query(
+      'SELECT id, email, display_name, password_hash FROM vc_users WHERE lower(email) = $1 LIMIT 1',
+      [email]
+    );
+    const user = userResult.rows[0];
+    if (!user || !user.password_hash || !(await verifyPassword(password, user.password_hash))) {
+      return res.status(401).json({ error: 'Email or password is incorrect.' });
+    }
+    const workspaceResult = await pool.query(
+      "SELECT w.id, w.name, w.slug, m.role FROM vc_workspaces w JOIN vc_workspace_members m ON m.workspace_id = w.id WHERE m.user_id = $1 ORDER BY CASE WHEN m.role = 'owner' THEN 0 ELSE 1 END, w.created_at ASC LIMIT 1",
+      [user.id]
+    );
+    const workspace = workspaceResult.rows[0];
+    if (!workspace) return res.status(403).json({ error: 'This account is not a member of a ViceClips workspace.' });
+    const remember = req.body.remember !== false;
+    const session = await createDatabaseSession(res, remember, 'customer', { userId: user.id, workspaceId: workspace.id });
+    res.json({
+      authenticated: true,
+      account: { id: user.id, email: user.email, displayName: user.display_name },
+      workspace: { id: workspace.id, name: workspace.name, slug: workspace.slug, role: workspace.role },
+      remembered: remember,
+      expiresAt: session.expiresAt
+    });
+  } catch (error) {
+    console.error('[accounts] sign-in failed:', error.message);
+    apiError(res, error, 400);
+  }
+});
+
+app.get('/api/accounts/me', privateApi, async (req, res) => {
+  if (!req.userId || !req.workspaceId || req.workspaceId === 'legacy-shared') {
+    return res.status(404).json({ error: 'This session uses invite-code access rather than a personal account.' });
+  }
+  try {
+    const pool = getPool();
+    const result = await pool.query(
+      'SELECT u.id, u.email, u.display_name, w.id AS workspace_id, w.name AS workspace_name, m.role FROM vc_users u JOIN vc_workspace_members m ON m.user_id = u.id JOIN vc_workspaces w ON w.id = m.workspace_id WHERE u.id = $1 AND w.id = $2 LIMIT 1',
+      [req.userId, req.workspaceId]
+    );
+    if (!result.rows.length) return res.status(404).json({ error: 'Account workspace not found.' });
+    const row = result.rows[0];
+    res.json({ account: { id: row.id, email: row.email, displayName: row.display_name }, workspace: { id: row.workspace_id, name: row.workspace_name, role: row.role } });
+  } catch (error) {
+    apiError(res, error, 503);
+  }
+});
+
+app.delete('/api/accounts/session', privateApi, async (req, res) => {
+  const pool = getPool();
+  if (pool && req.userId) {
+    const cookieValue = getCookie(req, SESSION_COOKIE);
+    const tokenHash = crypto.createHash('sha256').update(cookieValue).digest();
+    await pool.query('DELETE FROM vc_sessions WHERE user_id = $1 AND token_hash = $2', [req.userId, tokenHash]).catch(() => {});
+  }
+  clearSessionCookie(res);
+  res.status(204).end();
+});
+
+app.post('/api/session',(req,res) => {
   const expected = process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN || '';
   const inviteCode = process.env.VICECLIPS_GUEST_ACCESS_CODE || '';
   const ownerSetupCode = process.env.VICECLIPS_WINDOWS_WORKER_SETUP_CODE || '';
