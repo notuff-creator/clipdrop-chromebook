@@ -69,16 +69,54 @@ Uploaded files use the same temporary workspace storage and retention window as 
 5. Choose a source, enter a start and end time, and render a vertical 9:16 MP4.
 6. Download the rendered clip.
 
+## Smart Highlights beta
+
+The current Smart Highlights feature is a **visual scene-activity scanner**, not a semantic highlight AI model. The customer selects a completed video, chooses how many moments to suggest and a target clip length, then the hosted control plane queues a task for the paired Windows worker.
+
+The Windows worker temporarily downloads the source from the protected worker endpoint, uses FFmpeg scene-change detection, and sends timestamps back to the backend. The backend ranks candidate windows by nearby scene-change density, avoids heavily overlapping suggestions, and displays the ranges with a visual-activity score. Customers can open a suggested range in Clip Studio.
+
+This beta does **not** yet understand dialogue, jokes, emotion, game events, speaker identity, or story context. The score is not a virality prediction. Full semantic selection needs a transcription model plus video/audio understanding and must be validated against real creator footage.
+
+## Local clip rendering
+
+Clip render requests are now queued to the same Windows worker. The worker downloads the source through the authenticated worker endpoint and renders locally with FFmpeg. Current export controls include:
+
+- Vertical 9:16, square 1:1, and landscape 16:9 output.
+- Fill-frame crop or fit-with-letterboxing.
+- Optional static brand text overlay and text colour.
+- Optional loudness normalization.
+- MP4 output, then upload of the finished clip to the workspace for preview and download.
+
+The optional text overlay is a single static layer, not animated captions or word-level subtitles.
+
+## Brand Kit and Social Studio
+
+The Brand Kit saves a channel name, tagline, default overlay and text colour in the current browser. The saved overlay and colour can be applied to new local renders.
+
+Social Studio creates editable titles, descriptions and hashtags for TikTok, YouTube Shorts and Instagram Reels. Its Hook Lab offers three editable opening-line drafts. These are local writing templates, not generative AI. Publishing, social account OAuth, scheduling and platform analytics are not connected yet.
+
 ## Limitations
 
-- This private starter includes manual trim and vertical rendering, not automated AI highlight detection, transcript-based clip ranking, auto-captioning, or full multi-track editing.
-- All supported sources use yt-dlp's public extractors. A source may still fail because of platform changes, login requirements, cookies, DRM, paywalls, geographic restrictions or server-side IP restrictions. Extractors and platform availability can change.
-- See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for yt-dlp, yt-dlp-ejs and dependency notices. The old Tyrrrz bridge source is retained in the repository as a legacy archive only; it is not built into or used by the production container.
-- Open-source licensing applies to the downloader software, not to videos. It does not grant permission to download, copy, edit or republish copyrighted content; use only media you own or are licensed to use.
-- A rights checkbox records your confirmation; it does not prove or create permission.
-- Jobs and files are held in temporary server storage and are cleared after the retention window or a restart. The Windows host can reconnect after a restart, but an in-progress job may still need to be submitted again.
-- The invite code is for a small, trusted shared workspace. Everyone using it shares the same server queue and temporary job storage; browser-side history stays on each person's own browser. It is not separate customer accounts and does not provide per-user permissions, quotas or billing. Never share the Render private access token.
-- Automated tests verify the downloader runtime, installed YouTube JavaScript support, extractor availability and app pipeline. They do not guarantee that a real URL will download: external platforms can still block the server or change their extraction requirements.
+- This starter now has a visual scene-change highlight beta and Windows-host clip rendering, but it does not yet include transcript-aware or multimodal AI highlight selection.
+- Automatic speech transcription, animated word-by-word captions, speaker tracking, semantic gaming/podcast/sports recognition, AI B-roll generation, voiceover, dubbing and a full multi-track editor are not implemented.
+- Direct social publishing, OAuth connections, post scheduling and performance analytics are not implemented.
+- Jobs, queue state, source files and finished clips remain in temporary server storage and in-memory maps. They are not durable across a backend restart; this is not yet production-ready multi-tenant SaaS storage.
+- The current access-code workspace is shared. It is not yet separate customer accounts with tenant isolation, billing, metered credits or per-user quotas.
+- The owner Windows PC must remain powered on, signed in and connected to the internet. Only one worker processes its tasks at a time.
+- Some public URLs can fail because a platform changes its extractor or requires sign-in, cookies, DRM, a subscription, or blocks the worker's network. The app does not bypass DRM or platform access controls.
+- Use only videos you own or are authorized to download, analyze, edit and publish. A rights checkbox or creator credit does not create permission.
+- The Render Blueprint uses a low-cost test configuration. Upgrade and load-test hosting, storage and worker capacity before charging customers.
+
+## Current customer workflow
+
+1. Sign in to the ViceClips customer workspace.
+2. Import a supported video URL or upload an MP4, WebM or MKV file.
+3. Open **Smart Highlights**, choose the source, number of suggestions and target duration, then confirm rights and start the visual scan.
+4. Review candidate timestamps and select **Open in editor**.
+5. In **Clip Studio**, adjust the in/out points, select an aspect ratio and framing, optionally apply a brand text overlay and normalize audio.
+6. Render the clip on the connected Windows PC, then preview and download it.
+7. Use **Brand Kit** to save your channel identity and **Social Studio** to prepare copy for manual publishing.
+
 
 ## YouTube extraction support
 
