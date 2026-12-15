@@ -109,3 +109,13 @@
 :root[data-theme="light"] .vc-calendar-status{color:#526177;border-color:#d5dde7}
 :root[data-theme="light"] .vc-calendar-status.published{color:#28744a;border-color:#c9e8d3;background:#eff9f2}
 @media(max-width:640px){.vc-calendar-panel .vc-calendar-form{grid-template-columns:1fr}.vc-calendar-item{flex-direction:column}.vc-calendar-actions{justify-content:flex-start}}
+
+
+.vc-auth-switch{display:block;width:100%;margin-top:12px;border:0;background:transparent;color:#b8c0cd;font:inherit;font-size:11px;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.vc-auth-switch:hover{color:#fff}
+.vc-auth-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.vc-auth-actions .btn.secondary{background:#303541;color:#e9edf4;border:1px solid #ffffff1a}
+#accountAccessPanel .field{margin:11px 0}
+#accountAccessPanel[hidden],#accessCodePanel[hidden]{display:none!important}
+:root[data-theme="light"] .vc-auth-switch{color:#61718a}
+:root[data-theme="light"] .vc-auth-switch:hover{color:#263448}
