@@ -94,6 +94,7 @@
             '<div class="vc-field"><label for="vcBrandOverlay">DEFAULT VIDEO OVERLAY TEXT</label><input id="vcBrandOverlay" maxlength="100" placeholder="e.g. FOLLOW FOR MORE"></div>' +
             '<div class="vc-field"><label for="vcBrandTemplate">BRAND TEMPLATE</label><select id="vcBrandTemplate"><option value="gaming">Gaming Impact</option><option value="podcast">Podcast Minimal</option><option value="neon">Neon Stream</option><option value="clean">Clean Creator</option><option value="custom">Custom</option></select></div>' +
             '<div class="vc-field"><label for="vcBrandCaptionStyle">CAPTION PRESET</label><select id="vcBrandCaptionStyle"><option value="gaming">Gaming Impact</option><option value="podcast">Podcast Minimal</option><option value="neon">Neon Stream</option><option value="karaoke">Karaoke Highlight</option><option value="bold">Bold Creator</option><option value="clean">Clean Subtitles</option></select></div>' +
+            '<div class="vc-field"><label for="vcBrandFont">CAPTION FONT</label><select id="vcBrandFont"><option>Arial</option><option>Arial Black</option><option>Verdana</option><option>Trebuchet MS</option><option>Georgia</option><option>Impact</option></select></div>' +
             '<div class="vc-field"><label for="vcBrandColor">SIGNATURE TEXT COLOUR</label><input id="vcBrandColor" type="color" value="#ffffff"></div>' +
             '<button class="vc-action" id="vcSaveBrand" type="button">Save brand kit</button><div class="vc-status-line" id="vcBrandStatus" role="status"></div>' +
           '</section>' +
@@ -593,6 +594,7 @@
     if ($('vcBrandColor')) $('vcBrandColor').value = /^#[0-9a-f]{6}$/i.test(kit.color || '') ? kit.color : '#ffffff';
     if ($('vcBrandTemplate')) $('vcBrandTemplate').value = kit.template || 'gaming';
     if ($('vcBrandCaptionStyle')) $('vcBrandCaptionStyle').value = kit.captionStyle || 'gaming';
+    if ($('vcBrandFont')) $('vcBrandFont').value = kit.fontFamily || 'Arial';
     updateBrandPreview();
   }
 
@@ -614,7 +616,8 @@
       defaultOverlay: $('vcBrandOverlay').value.trim().slice(0, 100),
       color: $('vcBrandColor').value,
       template: $('vcBrandTemplate').value,
-      captionStyle: $('vcBrandCaptionStyle').value
+      captionStyle: $('vcBrandCaptionStyle').value,
+      fontFamily: $('vcBrandFont').value
     };
     const button=$('vcSaveBrand');
     if(button){button.disabled=true;button.textContent='Saving…';}
