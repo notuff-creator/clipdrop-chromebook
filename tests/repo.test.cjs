@@ -937,3 +937,17 @@ test('clip jobs retain the selected thumbnail frame for the Windows worker', asy
     await fs.promises.rm(dir,{recursive:true,force:true});
   }
 });
+
+
+test('AI Studio timeline overview maps main video, captions, B-roll and voice tracks', async () => {
+  const script=await (await call('/viceclips-ai.js')).text();
+  const style=await (await call('/viceclips-ai.css')).text();
+  assert.match(script,/vcAiTimelineMain/);
+  assert.match(script,/vcAiTimelineCaptions/);
+  assert.match(script,/vcAiTimelineBroll/);
+  assert.match(script,/vcAiTimelineVoice/);
+  assert.match(script,/updateTimeline\(\)/);
+  assert.match(script,/vcAiTimelinePlayhead/);
+  assert.match(style,/vc-ai-track-segment/);
+  assert.match(style,/vc-ai-timeline-playhead/);
+});
