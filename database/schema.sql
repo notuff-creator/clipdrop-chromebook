@@ -6,12 +6,14 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto;
 CREATE TABLE IF NOT EXISTS vc_users (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   email TEXT NOT NULL,
+  password_hash TEXT,
   display_name TEXT NOT NULL DEFAULT '',
   avatar_url TEXT,
   email_verified_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE vc_users ADD COLUMN IF NOT EXISTS password_hash TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS vc_users_email_lower_uq ON vc_users (lower(email));
 
 CREATE TABLE IF NOT EXISTS vc_workspaces (
