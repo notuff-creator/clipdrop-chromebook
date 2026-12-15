@@ -40,7 +40,7 @@ const TTL_MS = 60 * 60 * 1000;
 const HOSTS = ['youtube.com','youtu.be','vimeo.com','dailymotion.com','soundcloud.com','tiktok.com','twitch.tv','kick.com'];
 const VIDEO_EXT = ['mp4','webm','mkv'];
 const AUDIO_EXT = ['mp3','m4a','opus','flac','wav'];
-app.use(express.json({ limit: '2mb' }));
+app.use(express.json({ limit: '2mb', verify: (req, _res, buffer) => { req.rawBody = Buffer.from(buffer); } }));
 
 function tokenEqual(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;
