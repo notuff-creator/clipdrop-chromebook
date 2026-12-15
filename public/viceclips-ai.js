@@ -465,6 +465,12 @@
         const binary=atob(chunk.audioBase64),bytes=new Uint8Array(binary.length);
         for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
         const blob=new Blob([bytes],{type:'audio/wav'}),url=URL.createObjectURL(blob);voiceObjectUrls.push(url);
+        let durationSeconds=0;
+        try {
+          const wavView=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+          const byteRate=wavView.getUint32(28,true),dataBytes=wavView.getUint32(40,true);
+          if(byteRate>0&&dataBytes>0)durationSeconds=dataBytes/byteRate;
+        } catch {}
         const audio=document.createElement('audio');audio.controls=true;audio.preload='none';audio.src=url;
         const download=document.createElement('a');download.className='vc-action secondary';download.href=url;download.download='ViceClips-voiceover-'+(index+1)+'.wav';download.textContent='Download WAV';
         const useTrack=document.createElement('button');useTrack.type='button';useTrack.className='vc-action';useTrack.textContent='Saving audio track…';useTrack.disabled=true;
@@ -473,9 +479,10 @@
           const filename='ViceClips-'+data.language+'-'+data.voice+'-'+(index+1)+'.wav';
           const saved=await uploadVoiceoverAsset(blob,filename);
           const list=getVoiceoverAssets();
-          const asset={id:saved.id,label:data.voice+' · segment '+(index+1),filename:saved.filename||filename,createdAt:Date.now()};
+          const asset={id:saved.id,label:data.voice+' · segment '+(index+1),filename:saved.filename||filename,durationSeconds,createdAt:Date.now()};
           list.push(asset);saveVoiceoverAssets(list);
           refreshVoiceoverOptions();
+          window.dispatchEvent(new Event('viceclips:audio-assets-updated'));
           useTrack.disabled=false;useTrack.textContent='Use in next render';
           useTrack.addEventListener('click',()=>{
             $('vcAiVoiceTrack').value=asset.id;
