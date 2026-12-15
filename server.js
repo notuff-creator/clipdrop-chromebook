@@ -3166,6 +3166,139 @@ function splitSpeechText(value, limit = 180) {
   return chunks;
 }
 
+
+app.post('/api/dubbing', privateApi, async (req, res) => {
+  const apiKey = groqApiKey();
+  if (!apiKey) return res.status(503).json({ error: 'AI dubbing is not configured. The owner must add VICECLIPS_GROQ_API_KEY to the hosting environment.' });
+  let creditReservationKey = '';
+  let creditsReserved = 0;
+  try {
+    const transcriptionId = String(req.body.transcriptionId || '');
+    const transcript = getWorkspaceRecord(req, transcriptionJobs, transcriptionId);
+    if (!transcript || transcript.status !== 'completed' || !Array.isArray(transcript.words) || !transcript.words.length) {
+      throw new Error('Generate a timestamped transcript before creating a dubbed track.');
+    }
+    const start = Number(req.body.start);
+    const end = Number(req.body.end);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start || end > transcript.duration + 0.25 || end - start > 90) {
+      throw new Error('Choose a valid dubbing range of up to 90 seconds from the source video.');
+    }
+    const language = String(req.body.language || 'en').toLowerCase();
+    if (!['en','ar'].includes(language)) throw new Error('Choose English or Arabic (Saudi) dubbing.');
+    const englishVoices = ['autumn','diana','hannah','austin','daniel','troy'];
+    const arabicVoices = ['abdullah','fahad','sultan','lulwa','noura','aisha'];
+    const allowedVoices = language === 'ar' ? arabicVoices : englishVoices;
+    const voice = String(req.body.voice || (language === 'ar' ? 'noura' : 'hannah')).toLowerCase();
+    if (!allowedVoices.includes(voice)) throw new Error('Choose a supported voice for the selected dubbing language.');
+
+    const sourceWords = transcript.words.filter(word => Number(word.end) > start && Number(word.start) < end);
+    let timed = buildTimedTranscript(sourceWords, 10).map((item,index) => ({
+      index,
+      start: Math.max(start, Number(item.start)),
+      end: Math.min(end, Number(item.end)),
+      sourceText: String(item.text || '').trim()
+    })).filter(item => item.sourceText && item.end > item.start);
+    if (!timed.length) throw new Error('No spoken words were found in the selected range.');
+    if (timed.length > 18) throw new Error('This range contains too many speech segments. Choose a shorter range (up to 90 seconds) for dubbing.');
+
+    const translationChunks = [];
+    for (let offset = 0; offset < timed.length; offset += 9) {
+      const batch = timed.slice(offset,offset+9);
+      const languageName = language === 'ar' ? 'natural Saudi Arabic' : 'natural English';
+      const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method:'POST',
+        headers:{Authorization:'Bearer '+apiKey,'Content-Type':'application/json'},
+        body:JSON.stringify({
+          model:'openai/gpt-oss-20b',
+          temperature:0.1,
+          max_completion_tokens:2200,
+          response_format:{type:'json_object'},
+          messages:[
+            {
+              role:'system',
+              content:'Translate each short spoken segment into ' + languageName + '. Preserve the original meaning, names, numbers, emotion, jokes and conversational tone. Keep the same segment order. Do not add explanations or combine segments. Each translated_text must be concise enough to speak naturally within the original time window, ideally no more than 150 characters. Return JSON only: {"segments":[{"index":0,"translated_text":"..."}]}.'
+            },
+            {role:'user',content:JSON.stringify(batch.map(item=>({index:item.index,start_seconds:Math.round(item.start*10)/10,end_seconds:Math.round(item.end*10)/10,text:item.sourceText})))}
+          ]
+        }),
+        signal:AbortSignal.timeout(90000)
+      });
+      const raw = await response.text();
+      let data;
+      try { data = JSON.parse(raw); } catch { throw new Error('The dubbing translation service returned an invalid response.'); }
+      if (!response.ok) {
+        const message = data && data.error && data.error.message;
+        throw new Error(message || 'Dubbing translation failed (' + response.status + ').');
+      }
+      const answer = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+      let parsed;
+      try { parsed = typeof answer === 'string' ? JSON.parse(answer) : answer; }
+      catch { throw new Error('The dubbing translator did not return valid JSON.'); }
+      const translated = new Map((Array.isArray(parsed && parsed.segments) ? parsed.segments : [])
+        .map(item=>[Number(item.index),String(item.translated_text || '').trim()]));
+      for (const item of batch) {
+        const text = translated.get(item.index);
+        if (!text) throw new Error('The dubbing translator omitted speech segment ' + (item.index+1) + '.');
+        if (text.length > 180) throw new Error('The translated speech segment ' + (item.index+1) + ' is too long to synthesize naturally. Try a shorter range.');
+        translationChunks.push({...item,translatedText:text});
+      }
+    }
+
+    const creditCost = translationChunks.length * 4 + 4;
+    creditReservationKey = 'video-dubbing:' + crypto.randomUUID();
+    const reservation = await reserveWorkspaceCredits(req.workspaceId,creditCost,'AI video dubbing',creditReservationKey,{
+      transcriptionId,language,voice,start,end,segments:translationChunks.length
+    });
+    creditsReserved = reservation.charged ? reservation.amount : 0;
+
+    const model = language === 'ar' ? 'canopylabs/orpheus-arabic-saudi' : 'canopylabs/orpheus-v1-english';
+    const segments = [];
+    let totalBytes = 0;
+    for (let index = 0; index < translationChunks.length; index++) {
+      const item = translationChunks[index];
+      const speechResponse = await fetch('https://api.groq.com/openai/v1/audio/speech', {
+        method:'POST',
+        headers:{Authorization:'Bearer '+apiKey,'Content-Type':'application/json'},
+        body:JSON.stringify({model,input:item.translatedText,voice,response_format:'wav'}),
+        signal:AbortSignal.timeout(90000)
+      });
+      if (!speechResponse.ok) {
+        const message = await speechResponse.text();
+        throw new Error('Dubbing speech generation failed for segment ' + (index+1) + ': ' + message.slice(0,220));
+      }
+      const audio = Buffer.from(await speechResponse.arrayBuffer());
+      if (audio.length < 128 || audio.length > 4*1024*1024) throw new Error('Dubbing audio segment ' + (index+1) + ' had an invalid size.');
+      totalBytes += audio.length;
+      if (totalBytes > 12*1024*1024) throw new Error('The generated dubbing track is too large. Choose a shorter section.');
+      segments.push({
+        index,
+        start:Math.round((item.start-start)*1000)/1000,
+        end:Math.round((item.end-start)*1000)/1000,
+        sourceText:item.sourceText,
+        translatedText:item.translatedText,
+        audioBase64:audio.toString('base64')
+      });
+    }
+
+    res.json({
+      transcriptionId,
+      start,
+      end,
+      duration:Math.round((end-start)*1000)/1000,
+      language,
+      voice,
+      model,
+      format:'wav',
+      segmentCount:segments.length,
+      segments,
+      note:'Speech lines are timed to the source transcript. Generated speech is fitted to each original phrase window during audio assembly; review the result for translation and timing quality.'
+    });
+  } catch(error) {
+    if (creditsReserved) await refundWorkspaceCredits(req.workspaceId,creditsReserved,'Refund failed AI video dubbing',creditReservationKey);
+    apiError(res,error,error&&error.code==='INSUFFICIENT_CREDITS'?402:400);
+  }
+});
+
 app.post('/api/voiceovers', privateApi, async (req, res) => {
   const apiKey = groqApiKey();
   if (!apiKey) return res.status(503).json({ error: 'Voiceover AI is not configured. The owner must add VICECLIPS_GROQ_API_KEY to the hosting environment.' });
