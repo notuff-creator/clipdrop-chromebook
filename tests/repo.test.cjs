@@ -752,6 +752,9 @@ test('AI Studio exposes thumbnail title and branded caption choices', async () =
   const script = await response.text();
   assert.equal(response.status,200);
   assert.match(script,/vcAiThumbnailTitle/);
+  assert.match(script,/vcAiThumbnailTime/);
+  assert.match(script,/vcAiThumbnailStyle/);
+  assert.match(script,/vcAiThumbnailColor/);
   assert.match(script,/vcAiEnhanceSpeech/);
   assert.match(script,/Gaming Impact/);
   assert.match(script,/Download thumbnail/);
