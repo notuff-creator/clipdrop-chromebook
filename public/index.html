@@ -831,9 +831,20 @@ body{
     <div class="eyebrow">OWNER & CUSTOMER ACCESS</div>
     <h1 id="accessTitle">Welcome to ViceClips.</h1>
     <p>Use your private owner code to open the owner dashboard, or your customer code to continue to the public studio. Access can be remembered on this device for 30 days.</p>
-    <div class="field"><label for="accessCode">ACCESS CODE</label><input class="input" id="accessCode" type="password" autocomplete="current-password" minlength="12" required placeholder="Enter your owner or customer code"></div>
-    <label class="check"><input type="checkbox" id="rememberAccess" checked><span>Remember this device for 30 days</span></label>
-    <button class="btn" id="accessSubmit" type="submit">Open ViceClips <span aria-hidden="true">→</span></button>
+    <div id="accessCodePanel">
+      <div class="field"><label for="accessCode">ACCESS CODE</label><input class="input" id="accessCode" type="password" autocomplete="current-password" minlength="12" required placeholder="Enter your owner or customer code"></div>
+      <label class="check"><input type="checkbox" id="rememberAccess" checked><span>Remember this device for 30 days</span></label>
+      <button class="btn" id="accessSubmit" type="submit">Open ViceClips <span aria-hidden="true">→</span></button>
+      <button class="vc-auth-switch" id="toggleAccountAccess" type="button">Use email and password instead</button>
+    </div>
+    <div id="accountAccessPanel" hidden>
+      <div class="field"><label for="accountEmail">EMAIL</label><input class="input" id="accountEmail" type="email" autocomplete="email" maxlength="254" placeholder="you@example.com"></div>
+      <div class="field" id="accountNameField" hidden><label for="accountDisplayName">YOUR NAME</label><input class="input" id="accountDisplayName" type="text" autocomplete="name" maxlength="60" placeholder="Creator name"></div>
+      <div class="field"><label for="accountPassword">PASSWORD</label><input class="input" id="accountPassword" type="password" autocomplete="current-password" minlength="12" maxlength="128" placeholder="At least 12 characters"></div>
+      <label class="check"><input type="checkbox" id="rememberAccount" checked><span>Remember this device for 30 days</span></label>
+      <div class="vc-auth-actions"><button class="btn" id="accountSignIn" type="button">Sign in</button><button class="btn secondary" id="accountCreate" type="button">Create account</button></div>
+      <button class="vc-auth-switch" id="useAccessCode" type="button">Use an access code instead</button>
+    </div>
     <p class="access-foot" id="accessMessage" role="status" aria-live="polite">Owner code opens the private dashboard. Customer code opens the public app.</p>
   </form>
 </div>
@@ -949,6 +960,16 @@ async function restoreSession(){
   setServer(false,'Server unavailable');
  }
 }
+
+function showAccountAccess(show) {
+ $('accessCodePanel').hidden=!!show;
+ $('accountAccessPanel').hidden=!show;
+ $('accessCode').required=!show;
+ $('accountEmail').required=!!show;
+ $('accountPassword').required=!!show;
+ $('accountMessageMode').textContent='';
+ $('accessMessage').textContent=show?'Sign in with your email, or create a new creator account.':'Owner code opens the private dashboard. Customer code opens the public app.';
+}
 $('accessForm').addEventListener('submit',async event=>{
  event.preventDefault();
  const code=$('accessCode').value.trim();
@@ -976,6 +997,41 @@ $('accessForm').addEventListener('submit',async event=>{
   button.disabled=false;button.innerHTML='Open ViceClips <span aria-hidden="true">→</span>';
  }
 });
+
+$('toggleAccountAccess').addEventListener('click',()=>showAccountAccess(true));
+$('useAccessCode').addEventListener('click',()=>showAccountAccess(false));
+async function submitAccount(mode) {
+ const email=$('accountEmail').value.trim();
+ const password=$('accountPassword').value;
+ const displayName=$('accountDisplayName').value.trim();
+ if(!email||!password){$('accessMessage').textContent='Enter your email and password.';return;}
+ if(mode==='register'&&displayName.length<2){$('accessMessage').textContent='Enter your name.';return;}
+ if(password.length<12){$('accessMessage').textContent='Use a password with at least 12 characters.';return;}
+ const buttons=[$('accountSignIn'),$('accountCreate')];
+ buttons.forEach(button=>button.disabled=true);
+ $('accessMessage').textContent=mode==='register'?'Creating your account…':'Signing in…';
+ try{
+  const response=await fetch('/api/accounts/'+(mode==='register'?'register':'login'),{
+   method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',
+   body:JSON.stringify({email,password,displayName,remember:$('rememberAccount').checked})
+  });
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(data.error||'Account access could not be completed.');
+  unlockApp('customer');
+  setServer(true,mode==='register'?'Creator account ready':'Signed in to your workspace');
+  refreshWorkerStatus();
+  notify(mode==='register'?'Your ViceClips account has been created.':'Welcome back to ViceClips.');
+  if($('clipSource').value)loadSourcePreview($('clipSource').value);
+ }catch(error){
+  $('accessMessage').textContent=error.message||'Account access failed.';
+ }finally{
+  buttons.forEach(button=>button.disabled=false);
+ }
+}
+$('accountSignIn').addEventListener('click',()=>submitAccount('login'));
+$('accountCreate').addEventListener('click',()=>submitAccount('register'));
+$('accountPassword').addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();submitAccount('login');}});
+
 function addQueue(){const url=$('mediaUrl').value.trim();if(!url)return notify('Paste a source URL first.');if(!$('rights').checked)return notify('Confirm your rights before adding a download.');if(queue.length>=30)return notify('Queue is full (30 items).');queue.push({id:crypto.randomUUID(),url,engine:$('downloadEngine').value,mode:$('mode').value,quality:$('quality').value,audioQuality:$('audioQuality').value,format:$('mode').value==='audio'?$('audioFormat').value:$('videoFormat').value,rightsConfirmed:true,status:'queued',progress:0,added:Date.now()});$('mediaUrl').value='';save();notify('Added to the download queue.');}
 $('addQueue').addEventListener('click',addQueue);$('startQueue').addEventListener('click',processQueue);
 
