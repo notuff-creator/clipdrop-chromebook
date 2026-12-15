@@ -143,3 +143,25 @@
 :root[data-theme="light"] .vc-ai-producer-result-info b,:root[data-theme="light"] .vc-ai-producer-result>b{color:#2d3d52}
 :root[data-theme="light"] .vc-ai-producer-result-info small{color:#718095}
 @media(max-width:620px){.vc-ai-heading-actions{justify-items:start;width:100%}.vc-ai-heading-actions .vc-ai-status{text-align:left}}
+
+
+.vc-ai-dubbing{margin-top:16px}
+.vc-ai-dub-settings{grid-template-columns:1fr 1fr minmax(0,1.5fr)}
+.vc-ai-dub-settings .vc-field{min-width:0}
+.vc-ai-dub-range{min-height:37px;display:flex;align-items:center;padding:9px 11px;border:1px solid #ffffff18;border-radius:10px;background:#0e1118;color:#b7c0cf;font-size:10px}
+.vc-ai-dub-preview{display:grid;gap:9px;margin-top:13px}
+.vc-ai-dub-preview>b{font-size:12px;color:#e9edf3}
+.vc-ai-dub-preview>p{font-size:10px;color:#aab3c1;line-height:1.55;margin:0}
+.vc-ai-dub-lines{display:grid;gap:6px;max-height:240px;overflow:auto}
+.vc-ai-dub-line{display:grid;grid-template-columns:90px minmax(0,1fr);gap:10px;padding:8px 10px;border:1px solid #ffffff12;border-radius:9px;background:#ffffff04}
+.vc-ai-dub-line small{font-size:9px;color:#9ca6b5;font-variant-numeric:tabular-nums}
+.vc-ai-dub-line span{font-size:10px;color:#dfe4ec;line-height:1.5}
+.vc-ai-dub-audio{width:100%;height:36px}
+:root[data-theme="light"] .vc-ai-dub-range{background:#f8fafc;border-color:#d4dce6;color:#526177}
+:root[data-theme="light"] .vc-ai-dub-preview>b{color:#2d3d52}
+:root[data-theme="light"] .vc-ai-dub-preview>p{color:#718095}
+:root[data-theme="light"] .vc-ai-dub-line{background:#f8fafc;border-color:#e0e5ec}
+:root[data-theme="light"] .vc-ai-dub-line small{color:#718095}
+:root[data-theme="light"] .vc-ai-dub-line span{color:#40536c}
+@media(max-width:850px){.vc-ai-dub-settings{grid-template-columns:1fr 1fr}.vc-ai-dub-settings .vc-field:last-child{grid-column:1/-1}}
+@media(max-width:560px){.vc-ai-dub-settings{grid-template-columns:1fr}.vc-ai-dub-settings .vc-field:last-child{grid-column:auto}.vc-ai-dub-line{grid-template-columns:72px minmax(0,1fr)}}
