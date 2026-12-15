@@ -75,6 +75,11 @@
           '<div class="vc-field vc-ai-focus-field"><label for="vcAiFocus">MANUAL HORIZONTAL FOCUS <output id="vcAiFocusValue">50%</output></label><input id="vcAiFocus" type="range" min="0" max="100" step="1" value="50"></div>'+
         '</div>'+
         '<label class="vc-check vc-ai-reframe-toggle"><input id="vcAiSmartReframe" type="checkbox"><span><b>AI Reframe · follow the main subject</b><small>Analyzes three sampled frames and smoothly adjusts the crop. Uses vision AI; manual focus remains the fallback.</small></span></label>'+
+        '<div class="vc-ai-broll-panel"><div class="vc-ai-cardhead"><div><h3>B-roll insert · optional</h3><p>Choose another imported video to show as a small picture-in-picture overlay during this clip.</p></div><span class="vc-extra-tag">YOUR MEDIA</span></div>'+
+          '<div class="vc-ai-settings vc-ai-broll-settings"><div class="vc-field"><label for="vcAiBrollSource">B-ROLL VIDEO</label><select id="vcAiBrollSource"><option value="">No B-roll</option></select></div>'+
+          '<div class="vc-field"><label for="vcAiBrollSourceStart">SOURCE START (SECONDS)</label><input id="vcAiBrollSourceStart" type="number" min="0" step="0.1" value="0"></div>'+
+          '<div class="vc-field"><label for="vcAiBrollAt">SHOW AT (CLIP SECONDS)</label><input id="vcAiBrollAt" type="number" min="0" step="0.1" value="0"></div>'+
+          '<div class="vc-field"><label for="vcAiBrollDuration">OVERLAY LENGTH (SECONDS)</label><input id="vcAiBrollDuration" type="number" min="1" max="30" step="0.1" value="6"></div></div></div>'+
         '<div class="vc-ai-actions"><button id="vcAiRender" class="vc-action" type="button" disabled>Render captioned clip</button><span id="vcAiRenderStatus" class="vc-ai-status">Select an AI highlight or enter a time range.</span></div>'+
         '<div class="vc-ai-progress"><span id="vcAiRenderProgress"></span></div>'+
         '<div id="vcAiRendered" class="vc-ai-rendered"><div class="vc-empty">Your captioned export will appear here.</div></div>'+
@@ -88,6 +93,7 @@
       '<p class="vc-footer-note">Speech recognition, semantic highlights, sampled AI Reframe and voice generation use the configured Groq AI service. Source-video import and FFmpeg rendering remain on your paired Windows PC. Voiceover generation currently returns separate downloadable WAV segments; full multi-track audio mixing and continuous multilingual dubbing are not connected yet. Review AI timestamps and captions before publishing.</p>';
     main.appendChild(section);
     $('vcAiSource').addEventListener('change',sourceChanged);
+    $('vcAiBrollSource').addEventListener('change',()=>{ $('vcAiBrollSourceStart').disabled=!$('vcAiBrollSource').value; $('vcAiBrollAt').disabled=!$('vcAiBrollSource').value; $('vcAiBrollDuration').disabled=!$('vcAiBrollSource').value; });
     $('vcAiTranscribe').addEventListener('click',startTranscription);
     $('vcAiFindHighlights').addEventListener('click',findHighlights);
     $('vcAiCopyTranscript').addEventListener('click',copyTranscript);
@@ -118,6 +124,16 @@
     if(!list.length){select.add(new Option('Import or download a video first',''));return;}
     list.forEach(x=>select.add(new Option(x.title||x.filename||'Video source',x.id)));
     select.value=list.some(x=>x.id===current)?current:list[0].id;
+    refreshBrollSources();
+  }
+
+  function refreshBrollSources() {
+    const select=$('vcAiBrollSource'); if(!select)return;
+    const current=select.value; select.innerHTML=''; select.add(new Option('No B-roll',''));
+    getSources().filter(x=>x.id!==$('vcAiSource').value).forEach(x=>select.add(new Option(x.title||x.filename||'Video source',x.id)));
+    select.value=Array.from(select.options).some(x=>x.value===current)?current:'';
+    const disabled=!select.value;
+    ['vcAiBrollSourceStart','vcAiBrollAt','vcAiBrollDuration'].forEach(id=>{if($(id))$(id).disabled=disabled;});
   }
 
   async function checkProvider() {
@@ -282,7 +298,10 @@
     try {
       const response=await api('/api/clip','POST',{
         sourceId,start,end,aspectRatio:$('vcAiRenderRatio').value,layout:'fill',
-        audioEnhance:true,focalX:Number($('vcAiFocus').value),smartReframe:$('vcAiSmartReframe').checked,transcriptionId:activeTranscript.id,captionStyle:$('vcAiCaptionStyle').value
+        audioEnhance:true,focalX:Number($('vcAiFocus').value),smartReframe:$('vcAiSmartReframe').checked,
+        brollSourceId:$('vcAiBrollSource').value||'',brollSourceStart:Number($('vcAiBrollSourceStart').value)||0,
+        brollAt:Number($('vcAiBrollAt').value)||0,brollDuration:Number($('vcAiBrollDuration').value)||6,
+        transcriptionId:activeTranscript.id,captionStyle:$('vcAiCaptionStyle').value
       });
       const began=Date.now();let state=null;
       while(Date.now()-began<60*60*1000){
