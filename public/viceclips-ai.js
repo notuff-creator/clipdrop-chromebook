@@ -102,7 +102,14 @@
         '<div class="vc-field"><label for="vcAiVoiceText">NARRATION TEXT · MAX 800 CHARACTERS</label><textarea id="vcAiVoiceText" maxlength="800" placeholder="Write the voiceover or paste a transcript excerpt…"></textarea></div></div>'+
         '<div class="vc-ai-actions"><label class="vc-check"><input id="vcAiTranslateVoice" type="checkbox"><span>Translate the text into the selected output language before generating audio.</span></label><button id="vcAiUseTranscript" class="vc-action secondary" type="button">Use transcript excerpt</button><button id="vcAiGenerateVoice" class="vc-action" type="button">Generate voiceover</button></div>'+
         '<div class="vc-ai-status" id="vcAiVoiceStatus" role="status" aria-live="polite">Voice generation uses the configured Groq Orpheus speech models.</div><div id="vcAiVoiceOutput" class="vc-ai-voice-output"><div class="vc-empty">Generated narration segments will appear here.</div></div></section>'+
-      '<p class="vc-footer-note">Speech recognition, semantic highlights, sampled AI Reframe and voice generation use the configured Groq AI service. Source-video import and FFmpeg rendering remain on your paired Windows PC. Voiceover generation currently returns separate downloadable WAV segments; full multi-track audio mixing and continuous multilingual dubbing are not connected yet. Review AI timestamps and captions before publishing.</p>';
+      '<section class="vc-panel vc-ai-dubbing"><div class="vc-ai-cardhead"><div><h2>5. AI Video Dubbing</h2><p>Translate the timed transcript and assemble a dubbed audio track that follows the original speech timing.</p></div><span class="vc-ai-step">05</span></div>'+
+        '<div class="vc-ai-settings vc-ai-dub-settings"><div class="vc-field"><label for="vcAiDubLanguage">DUB INTO</label><select id="vcAiDubLanguage"><option value="en">English</option><option value="ar">Arabic · Saudi</option></select></div>'+
+        '<div class="vc-field"><label for="vcAiDubVoice">DUB VOICE</label><select id="vcAiDubVoice"><option value="hannah">Hannah</option><option value="autumn">Autumn</option><option value="diana">Diana</option><option value="austin">Austin</option><option value="daniel">Daniel</option><option value="troy">Troy</option></select></div>'+
+        '<div class="vc-field"><label>TIME RANGE</label><div class="vc-ai-dub-range"><span id="vcAiDubRange">Uses the Start and End fields above.</span></div></div></div>'+
+        '<div class="vc-ai-actions"><button id="vcAiGenerateDub" class="vc-action" type="button" disabled>✦ Translate and create dubbed track</button><span id="vcAiDubStatus" class="vc-ai-status" role="status" aria-live="polite">Generate a transcript first. Dubbing supports a selected range up to 90 seconds.</span></div>'+
+        '<div class="vc-ai-progress"><span id="vcAiDubProgress"></span></div>'+
+        '<div id="vcAiDubPreview" class="vc-ai-dub-preview"><div class="vc-empty">Translated dialogue and track status will appear here.</div></div></section>'+
+      '<p class="vc-footer-note">AI speech recognition, translation, voice generation and semantic highlight selection use the configured Groq AI service. Dubbing aligns generated speech to transcript phrase timestamps and creates a WAV track that can be mixed into a clip render. Speech timing and translation quality can vary; preview and review the dubbed audio before publishing. The video import and FFmpeg render remain on your paired Windows PC.</p>';
     main.appendChild(section);
     $('vcAiSource').addEventListener('change',sourceChanged);
     $('vcAiBrollSource').addEventListener('change',()=>{ $('vcAiBrollSourceStart').disabled=!$('vcAiBrollSource').value; $('vcAiBrollAt').disabled=!$('vcAiBrollSource').value; $('vcAiBrollDuration').disabled=!$('vcAiBrollSource').value; });
@@ -117,6 +124,9 @@
     ['vcAiCaptionStyle','vcAiFont','vcAiOverlayText','vcAiOverlayColor'].forEach(id=>$(id).addEventListener('input',()=>{$(id).dataset.userEdited='true';}));
     window.addEventListener('viceclips:brand-updated',()=>{['vcAiCaptionStyle','vcAiOverlayText','vcAiOverlayColor'].forEach(id=>delete $(id).dataset.userEdited);applyBrandSettings(true);});
     $('vcAiVoiceLanguage').addEventListener('change',syncVoiceOptions);
+    $('vcAiDubLanguage').addEventListener('change',syncDubbingVoiceOptions);
+    $('vcAiGenerateDub').addEventListener('click',generateVideoDubbing);
+    ['vcAiStart','vcAiEnd'].forEach(id=>$(id).addEventListener('input',updateDubRange));
     $('vcAiUseTranscript').addEventListener('click',useTranscriptExcerpt);
     $('vcAiGenerateVoice').addEventListener('click',generateVoiceover);
     $('vcAiVoiceTrack').addEventListener('change',()=>{ if(!$('vcAiVoiceTrack').value) $('vcAiVoiceAt').value='0'; });
@@ -213,6 +223,8 @@
     $('vcAiFindHighlights').disabled=!words.length;
     $('vcAiSuggestBroll').disabled=!words.length;
     $('vcAiRender').disabled=!words.length;
+    $('vcAiGenerateDub').disabled=!words.length;
+    updateDubRange();
     setTranscriptStatus('Transcript ready · '+words.length.toLocaleString()+' timestamped words · '+formatTime(task.duration));
     if($('vcAiEnd')&&!$('vcAiEnd').value)$('vcAiEnd').value=Math.min(30,Number(task.duration)||30);
   }
@@ -664,6 +676,147 @@
     const data=await response.json().catch(()=>({}));
     if(!response.ok)throw new Error(data.error||'Could not save this WAV as a voiceover track.');
     return data;
+  }
+
+
+  function syncDubbingVoiceOptions() {
+    const language=$('vcAiDubLanguage').value;
+    const voices=language==='ar'
+      ? [['abdullah','Abdullah'],['fahad','Fahad'],['sultan','Sultan'],['lulwa','Lulwa'],['noura','Noura'],['aisha','Aisha']]
+      : [['hannah','Hannah'],['autumn','Autumn'],['diana','Diana'],['austin','Austin'],['daniel','Daniel'],['troy','Troy']];
+    const select=$('vcAiDubVoice'),previous=select.value;
+    select.innerHTML='';
+    voices.forEach(([value,label])=>select.add(new Option(label,value)));
+    select.value=voices.some(item=>item[0]===previous)?previous:voices[0][0];
+  }
+
+  function updateDubRange() {
+    const start=Number($('vcAiStart')&&$('vcAiStart').value||0);
+    const end=Number($('vcAiEnd')&&$('vcAiEnd').value||0);
+    const valid=Number.isFinite(start)&&Number.isFinite(end)&&start>=0&&end-start>=5&&end-start<=90;
+    if($('vcAiDubRange'))$('vcAiDubRange').textContent=valid?formatTime(start)+' – '+formatTime(end)+' · '+Math.round(end-start)+' seconds':'Set a valid 5–90 second range in Caption and Export.';
+    if($('vcAiGenerateDub'))$('vcAiGenerateDub').disabled=!activeTranscript||!activeTranscript.words.length||!valid;
+  }
+
+  function base64ToArrayBuffer(value) {
+    const binary=atob(value),bytes=new Uint8Array(binary.length);
+    for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+    return bytes.buffer;
+  }
+
+  function encodeMonoWav(audioBuffer) {
+    const samples=audioBuffer.getChannelData(0);
+    const bytes=new ArrayBuffer(44+samples.length*2),view=new DataView(bytes);
+    const sampleRate=audioBuffer.sampleRate,channels=1,bits=16;
+    const write=(offset,value)=>{for(let i=0;i<value.length;i++)view.setUint8(offset+i,value.charCodeAt(i));};
+    write(0,'RIFF');view.setUint32(4,36+samples.length*2,true);write(8,'WAVE');write(12,'fmt ');
+    view.setUint32(16,16,true);view.setUint16(20,1,true);view.setUint16(22,channels,true);
+    view.setUint32(24,sampleRate,true);view.setUint32(28,sampleRate*channels*bits/8,true);
+    view.setUint16(32,channels*bits/8,true);view.setUint16(34,bits,true);write(36,'data');
+    view.setUint32(40,samples.length*2,true);
+    let offset=44;
+    for(let i=0;i<samples.length;i++){
+      const sample=Math.max(-1,Math.min(1,samples[i]));
+      view.setInt16(offset,sample<0?sample*0x8000:sample*0x7fff,true);
+      offset+=2;
+    }
+    return new Blob([bytes],{type:'audio/wav'});
+  }
+
+  async function assembleDubbedTrack(data) {
+    const Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext;
+    const Audio=window.AudioContext||window.webkitAudioContext;
+    if(!Offline||!Audio)throw new Error('This browser does not support offline audio mixing. Try a current version of Chrome.');
+    const decodeContext=new Audio();
+    try {
+      const decoded=[];
+      for(const segment of data.segments){
+        const buffer=await decodeContext.decodeAudioData(base64ToArrayBuffer(segment.audioBase64));
+        decoded.push({segment,buffer});
+      }
+      const duration=Number(data.duration);
+      const sampleRate=48000;
+      const frameCount=Math.ceil(duration*sampleRate);
+      if(!Number.isFinite(duration)||duration<=0||duration>90||frameCount>sampleRate*90)throw new Error('The dubbed audio duration is outside the supported range.');
+      const offline=new Offline(1,frameCount,sampleRate);
+      for(const item of decoded){
+        const at=Math.max(0,Number(item.segment.start)||0);
+        const slot=Math.max(0.5,Number(item.segment.end)-Number(item.segment.start));
+        if(at>=duration)continue;
+        const source=offline.createBufferSource();
+        source.buffer=item.buffer;
+        const rate=Math.max(1,Math.min(1.8,item.buffer.duration/slot));
+        source.playbackRate.value=rate;
+        const gain=offline.createGain();gain.gain.value=0.95;
+        source.connect(gain);gain.connect(offline.destination);
+        const usable=Math.min(item.buffer.duration,slot*rate);
+        source.start(at,0,Math.max(0.01,usable));
+      }
+      const rendered=await offline.startRendering();
+      return encodeMonoWav(rendered);
+    } finally {
+      try{await decodeContext.close();}catch{}
+    }
+  }
+
+  async function generateVideoDubbing() {
+    if(!activeTranscript||!activeTranscript.id)return notify('Generate a transcript first.');
+    const start=Number($('vcAiStart').value),end=Number($('vcAiEnd').value);
+    if(!Number.isFinite(start)||!Number.isFinite(end)||start<0||end-start<5||end-start>90)return notify('Choose a valid 5–90 second range in Caption and Export.');
+    if(end>Number(activeTranscript.duration)+0.25)return notify('The dubbing range must finish inside the source video.');
+    const button=$('vcAiGenerateDub');button.disabled=true;button.textContent='Dubbing…';
+    $('vcAiDubProgress').style.width='2%';
+    $('vcAiDubPreview').innerHTML='<div class="vc-empty">Translating speech and generating timed voice segments…</div>';
+    $('vcAiDubStatus').textContent='Preparing timestamped dialogue…';
+    try{
+      const data=await api('/api/dubbing','POST',{
+        transcriptionId:activeTranscript.id,start,end,
+        language:$('vcAiDubLanguage').value,voice:$('vcAiDubVoice').value
+      });
+      $('vcAiDubProgress').style.width='55%';
+      $('vcAiDubStatus').textContent='Generated '+data.segmentCount+' spoken lines. Aligning the WAV track to the source transcript…';
+      const wav=await assembleDubbedTrack(data);
+      $('vcAiDubProgress').style.width='82%';
+      const languageName=data.language==='ar'?'Arabic':'English';
+      const filename='ViceClips-Dub-'+data.language+'-'+data.voice+'.wav';
+      const saved=await uploadVoiceoverAsset(wav,filename);
+      const list=getVoiceoverAssets();
+      const asset={
+        id:saved.id,
+        label:'Dubbed '+languageName+' · '+data.voice+' · '+Math.round(data.duration)+'s',
+        filename:saved.filename||filename,
+        durationSeconds:data.duration,
+        dubbing:true,
+        createdAt:Date.now()
+      };
+      list.push(asset);saveVoiceoverAssets(list);refreshVoiceoverOptions();
+      window.dispatchEvent(new Event('viceclips:audio-assets-updated'));
+      $('vcAiVoiceTrack').value=asset.id;
+      $('vcAiVoiceAt').value=0;
+      $('vcAiVoiceVolume').value='1';
+      const root=$('vcAiDubPreview');root.innerHTML='';
+      const heading=document.createElement('b');heading.textContent='Dubbed '+languageName+' track ready';
+      const note=document.createElement('p');note.textContent=data.segmentCount+' translated speech segments · '+Math.round(data.duration)+' seconds · '+data.voice+'. The track is now selected in the render audio layer.';
+      const transcript=document.createElement('div');transcript.className='vc-ai-dub-lines';
+      data.segments.forEach(segment=>{
+        const row=document.createElement('div');row.className='vc-ai-dub-line';
+        const time=document.createElement('small');time.textContent=formatTime(segment.start)+' – '+formatTime(segment.end);
+        const text=document.createElement('span');text.textContent=segment.translatedText;
+        row.append(time,text);transcript.append(row);
+      });
+      root.append(heading,note,transcript);
+      const previewUrl=URL.createObjectURL(wav);voiceObjectUrls.push(previewUrl);
+      const audio=document.createElement('audio');audio.controls=true;audio.src=previewUrl;audio.className='vc-ai-dub-audio';root.append(audio);
+      $('vcAiDubProgress').style.width='100%';
+      $('vcAiDubStatus').textContent='Dubbed track saved and selected for the next render. Check the timing and listen before exporting.';
+      notify('AI dubbed track is ready and selected in the render audio layer.');
+    }catch(error){
+      $('vcAiDubStatus').textContent=error.message||'AI dubbing failed.';
+      $('vcAiDubPreview').innerHTML='<div class="vc-empty">'+escape(error.message||'AI dubbing failed.')+'</div>';
+    }finally{
+      button.disabled=!activeTranscript||!activeTranscript.words.length;button.textContent='✦ Translate and create dubbed track';
+      updateDubRange();
+    }
   }
 
   function syncVoiceOptions() {
