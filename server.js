@@ -1430,7 +1430,7 @@ app.put('/api/imports/:id/chunk', privateApi, async (req, res) => {
   }
 });
 app.post('/api/imports/:id/complete', privateApi, async (req, res) => {
-  const session = uploadSessions.get(req.params.id);
+  const session = getWorkspaceRecord(req, uploadSessions, req.params.id);
   if (!session) return res.status(404).json({error:'Upload session not found or expired. Start the import again.'});
   if (session.uploading) return res.status(409).json({error:'Wait for the current video chunk to finish.'});
   if (session.receivedBytes !== session.expectedBytes) return res.status(409).json({error:'The video upload is incomplete. Continue uploading before finishing.'});
@@ -1456,7 +1456,7 @@ app.post('/api/imports/:id/complete', privateApi, async (req, res) => {
   }
 });
 app.delete('/api/imports/:id', privateApi, async (req, res) => {
-  const session = uploadSessions.get(req.params.id);
+  const session = getWorkspaceRecord(req, uploadSessions, req.params.id);
   if (session && session.uploading) {
     session.cancelled = true;
   } else if (session) {
@@ -1573,36 +1573,36 @@ app.get('/api/status/:id',privateApi,(req,res) => {
   res.json(publicJob(j));
 });
 app.post('/api/file-ticket/:id',privateApi,(req,res) => {
-  const j = jobs.get(req.params.id);
+  const j = getWorkspaceRecord(req, jobs, req.params.id);
   if (!j || j.status !== 'completed' || !j.filePath) return res.status(404).json({error:'The file is not ready or has expired.'});
   const ticket = crypto.randomBytes(32).toString('hex');
-  downloadTickets.set(ticket,{kind:'source',id:j.id,expiresAt:Date.now()+5*60*1000});
+  downloadTickets.set(ticket,{kind:'source',id:j.id,workspaceId:req.workspaceId || 'legacy-shared',expiresAt:Date.now()+5*60*1000});
   res.json({url:'/api/file/'+encodeURIComponent(j.id)+'?ticket='+ticket});
 });
 app.post('/api/preview-ticket/:id',privateApi,(req,res) => {
-  const j = jobs.get(req.params.id);
+  const j = getWorkspaceRecord(req, jobs, req.params.id);
   if (!j || j.status !== 'completed' || !j.filePath) return res.status(404).json({error:'The source preview is not ready or has expired.'});
   const ticket = crypto.randomBytes(32).toString('hex');
-  downloadTickets.set(ticket,{kind:'source-preview',id:j.id,expiresAt:Date.now()+5*60*1000});
+  downloadTickets.set(ticket,{kind:'source-preview',id:j.id,workspaceId:req.workspaceId || 'legacy-shared',expiresAt:Date.now()+5*60*1000});
   res.json({url:'/api/preview/'+encodeURIComponent(j.id)+'?ticket='+ticket});
 });
-app.get('/api/preview/:id',(req,res) => {
+app.get('/api/preview/:id',privateApi,(req,res) => {
   const ticket = String(req.query.ticket || '');
   const grant = downloadTickets.get(ticket);
-  if (!grant || grant.kind !== 'source-preview' || grant.id !== req.params.id || grant.expiresAt <= Date.now()) {
+  if (!grant || grant.kind !== 'source-preview' || grant.id !== req.params.id || grant.expiresAt <= Date.now() || !workspaceMatches(req, grant)) {
     return res.status(401).send('Preview link is invalid or expired. Reopen the source in ViceClips.');
   }
-  const j = jobs.get(req.params.id);
+  const j = getWorkspaceRecord(req, jobs, req.params.id);
   if (!j || j.status !== 'completed' || !j.filePath) return res.status(404).send('The preview source is not ready or has expired.');
   sendInlineMedia(res,j.filePath);
 });
-app.get('/api/file/:id',(req,res) => {
+app.get('/api/file/:id',privateApi,(req,res) => {
   const ticket = String(req.query.ticket || '');
   const grant = downloadTickets.get(ticket);
-  if (!grant || grant.kind !== 'source' || grant.id !== req.params.id || grant.expiresAt <= Date.now()) {
+  if (!grant || grant.kind !== 'source' || grant.id !== req.params.id || grant.expiresAt <= Date.now() || !workspaceMatches(req, grant)) {
     return res.status(401).send('Download link is invalid or expired. Request a new link in ViceClips.');
   }
-  const j = jobs.get(req.params.id);
+  const j = getWorkspaceRecord(req, jobs, req.params.id);
   if (!j || j.status !== 'completed' || !j.filePath) return res.status(404).send('The file is not ready or has expired.');
   res.download(j.filePath,j.filename);
 });
@@ -1634,7 +1634,7 @@ app.post('/api/highlights', privateApi, async (req, res) => {
 });
 
 app.get('/api/highlights/:id', privateApi, (req, res) => {
-  const task = highlightJobs.get(req.params.id);
+  const task = getWorkspaceRecord(req, highlightJobs, req.params.id);
   if (!task) return res.status(404).json({ error: 'Highlight scan not found or expired.' });
   res.json({
     id: task.id, sourceId: task.sourceId, status: task.status,
@@ -1728,7 +1728,7 @@ app.post('/api/transcriptions', privateApi, async (req, res) => {
     if (req.body.rightsConfirmed !== true) throw new Error('Confirm that you have the rights to transcribe and edit this video.');
     if (!groqApiKey()) return res.status(503).json({ error: 'AI speech is not configured. The owner must add VICECLIPS_GROQ_API_KEY to the hosting environment.' });
     const sourceId = String(req.body.sourceId || '');
-    const source = jobs.get(sourceId);
+    const source = getWorkspaceRecord(req, jobs, sourceId);
     if (!source || source.status !== 'completed' || !source.filePath || source.audioOnly) {
       throw new Error('Choose a completed video source first.');
     }
@@ -1754,7 +1754,7 @@ app.post('/api/transcriptions', privateApi, async (req, res) => {
 });
 
 app.get('/api/transcriptions/:id', privateApi, (req, res) => {
-  const task = transcriptionJobs.get(req.params.id);
+  const task = getWorkspaceRecord(req, transcriptionJobs, req.params.id);
   if (!task) return res.status(404).json({ error: 'Transcription not found or expired.' });
   res.json({
     id: task.id, sourceId: task.sourceId, status: task.status,
@@ -1993,7 +1993,7 @@ app.post('/api/voiceover-assets', privateApi, async (req, res) => {
 app.post('/api/clip', privateApi, async (req, res) => {
   try {
     const sourceId = String(req.body.sourceId || '');
-    const source = jobs.get(sourceId);
+    const source = getWorkspaceRecord(req, jobs, sourceId);
     if (!source || source.status !== 'completed' || !source.filePath || source.audioOnly) {
       throw new Error('Choose a completed video source first.');
     }
@@ -2081,36 +2081,36 @@ app.get('/api/clip/:id',privateApi,(req,res) => {
   res.json({id:c.id,status:c.status,progress:c.progress,message:c.message,error:c.error || null,filename:c.filename,aspectRatio:c.aspectRatio || '9:16',captionsEnabled:!!c.transcriptionId});
 });
 app.post('/api/clip/:id/file-ticket',privateApi,(req,res) => {
-  const c = clips.get(req.params.id);
+  const c = getWorkspaceRecord(req, clips, req.params.id);
   if (!c || c.status !== 'completed' || !c.filePath) return res.status(404).json({error:'Clip is not ready or has expired.'});
   const ticket = crypto.randomBytes(32).toString('hex');
-  downloadTickets.set(ticket,{kind:'clip',id:c.id,expiresAt:Date.now()+5*60*1000});
+  downloadTickets.set(ticket,{kind:'clip',id:c.id,workspaceId:req.workspaceId || 'legacy-shared',expiresAt:Date.now()+5*60*1000});
   res.json({url:'/api/clip/'+encodeURIComponent(c.id)+'/file?ticket='+ticket});
 });
 app.post('/api/clip/:id/preview-ticket',privateApi,(req,res) => {
-  const c = clips.get(req.params.id);
+  const c = getWorkspaceRecord(req, clips, req.params.id);
   if (!c || c.status !== 'completed' || !c.filePath) return res.status(404).json({error:'The rendered preview is not ready or has expired.'});
   const ticket = crypto.randomBytes(32).toString('hex');
-  downloadTickets.set(ticket,{kind:'clip-preview',id:c.id,expiresAt:Date.now()+5*60*1000});
+  downloadTickets.set(ticket,{kind:'clip-preview',id:c.id,workspaceId:req.workspaceId || 'legacy-shared',expiresAt:Date.now()+5*60*1000});
   res.json({url:'/api/clip/'+encodeURIComponent(c.id)+'/preview?ticket='+ticket});
 });
-app.get('/api/clip/:id/preview',(req,res) => {
+app.get('/api/clip/:id/preview',privateApi,(req,res) => {
   const ticket = String(req.query.ticket || '');
   const grant = downloadTickets.get(ticket);
-  if (!grant || grant.kind !== 'clip-preview' || grant.id !== req.params.id || grant.expiresAt <= Date.now()) {
+  if (!grant || grant.kind !== 'clip-preview' || grant.id !== req.params.id || grant.expiresAt <= Date.now() || !workspaceMatches(req, grant)) {
     return res.status(401).send('Clip preview link is invalid or expired. Reopen the rendered clip in ViceClips.');
   }
-  const c = clips.get(req.params.id);
+  const c = getWorkspaceRecord(req, clips, req.params.id);
   if (!c || c.status !== 'completed' || !c.filePath) return res.status(404).send('The rendered preview is not ready or has expired.');
   sendInlineMedia(res,c.filePath);
 });
-app.get('/api/clip/:id/file',(req,res) => {
+app.get('/api/clip/:id/file',privateApi,(req,res) => {
   const ticket = String(req.query.ticket || '');
   const grant = downloadTickets.get(ticket);
-  if (!grant || grant.kind !== 'clip' || grant.id !== req.params.id || grant.expiresAt <= Date.now()) {
+  if (!grant || grant.kind !== 'clip' || grant.id !== req.params.id || grant.expiresAt <= Date.now() || !workspaceMatches(req, grant)) {
     return res.status(401).send('Clip link is invalid or expired. Request a new link in ViceClips.');
   }
-  const c = clips.get(req.params.id);
+  const c = getWorkspaceRecord(req, clips, req.params.id);
   if (!c || c.status !== 'completed' || !c.filePath) return res.status(404).send('Clip is not ready or has expired.');
   res.download(c.filePath,c.filename);
 });
