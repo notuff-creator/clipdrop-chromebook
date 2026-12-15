@@ -79,7 +79,13 @@
         '<div class="vc-ai-progress"><span id="vcAiRenderProgress"></span></div>'+
         '<div id="vcAiRendered" class="vc-ai-rendered"><div class="vc-empty">Your captioned export will appear here.</div></div>'+
       '</section>'+
-      '<p class="vc-footer-note">Speech recognition and semantic highlight selection use the configured Groq AI service. Audio is sent to that provider for transcription. The video download and FFmpeg render remain on your paired Windows PC. Review AI timestamps and captions before publishing.</p>';
+      '<section class="vc-panel vc-ai-voiceover"><div class="vc-ai-cardhead"><div><h2>4. Voiceover & Dubbing Lab</h2><p>Create spoken narration or translate a short script into English or Arabic voice audio.</p></div><span class="vc-ai-step">04</span></div>'+
+        '<div class="vc-ai-settings vc-ai-voice-settings"><div class="vc-field"><label for="vcAiVoiceLanguage">OUTPUT LANGUAGE</label><select id="vcAiVoiceLanguage"><option value="en">English</option><option value="ar">Arabic · Saudi</option></select></div>'+
+        '<div class="vc-field"><label for="vcAiVoice">VOICE</label><select id="vcAiVoice"><option value="hannah">Hannah</option><option value="autumn">Autumn</option><option value="diana">Diana</option><option value="austin">Austin</option><option value="daniel">Daniel</option><option value="troy">Troy</option></select></div>'+
+        '<div class="vc-field"><label for="vcAiVoiceText">NARRATION TEXT · MAX 800 CHARACTERS</label><textarea id="vcAiVoiceText" maxlength="800" placeholder="Write the voiceover or paste a transcript excerpt…"></textarea></div></div>'+
+        '<div class="vc-ai-actions"><label class="vc-check"><input id="vcAiTranslateVoice" type="checkbox"><span>Translate the text into the selected output language before generating audio.</span></label><button id="vcAiUseTranscript" class="vc-action secondary" type="button">Use transcript excerpt</button><button id="vcAiGenerateVoice" class="vc-action" type="button">Generate voiceover</button></div>'+
+        '<div class="vc-ai-status" id="vcAiVoiceStatus" role="status" aria-live="polite">Voice generation uses the configured Groq Orpheus speech models.</div><div id="vcAiVoiceOutput" class="vc-ai-voice-output"><div class="vc-empty">Generated narration segments will appear here.</div></div></section>'+
+      '<p class="vc-footer-note">Speech recognition, semantic highlights, sampled AI Reframe and voice generation use the configured Groq AI service. Source-video import and FFmpeg rendering remain on your paired Windows PC. Voiceover generation currently returns separate downloadable WAV segments; full multi-track audio mixing and continuous multilingual dubbing are not connected yet. Review AI timestamps and captions before publishing.</p>';
     main.appendChild(section);
     $('vcAiSource').addEventListener('change',sourceChanged);
     $('vcAiTranscribe').addEventListener('click',startTranscription);
@@ -88,6 +94,9 @@
     $('vcAiDownloadTranscript').addEventListener('click',downloadTranscript);
     $('vcAiRender').addEventListener('click',renderSelected);
     $('vcAiFocus').addEventListener('input',()=>{$('vcAiFocusValue').textContent=$('vcAiFocus').value+'%';});
+    $('vcAiVoiceLanguage').addEventListener('change',syncVoiceOptions);
+    $('vcAiUseTranscript').addEventListener('click',useTranscriptExcerpt);
+    $('vcAiGenerateVoice').addEventListener('click',generateVoiceover);
   }
 
   function openPage() {
@@ -319,6 +328,70 @@
     if(!activeTranscript)return;
     const blob=new Blob([activeTranscript.transcriptText||''],{type:'text/plain;charset=utf-8'});
     const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='ViceClips-transcript.txt';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
+  }
+
+
+  function syncVoiceOptions() {
+    const language = $('vcAiVoiceLanguage').value;
+    const voices = language === 'ar'
+      ? [['abdullah','Abdullah'],['fahad','Fahad'],['sultan','Sultan'],['lulwa','Lulwa'],['noura','Noura'],['aisha','Aisha']]
+      : [['hannah','Hannah'],['autumn','Autumn'],['diana','Diana'],['austin','Austin'],['daniel','Daniel'],['troy','Troy']];
+    const select = $('vcAiVoice'), previous = select.value;
+    select.innerHTML = '';
+    voices.forEach(([value,label]) => select.add(new Option(label,value)));
+    select.value = voices.some(item=>item[0]===previous) ? previous : voices[0][0];
+  }
+
+  function useTranscriptExcerpt() {
+    if (!activeTranscript || !activeTranscript.transcriptText) return notify('Generate a transcript first.');
+    $('vcAiVoiceText').value = activeTranscript.transcriptText.slice(0,800);
+    if (activeTranscript.transcriptText.length > 800) notify('The first 800 characters were added. Shorten the excerpt before generating.');
+  }
+
+  let voiceObjectUrls = [];
+  function clearVoiceOutput() {
+    voiceObjectUrls.forEach(url => URL.revokeObjectURL(url));
+    voiceObjectUrls = [];
+  }
+
+  async function generateVoiceover() {
+    const textValue = $('vcAiVoiceText').value.trim();
+    if (!textValue) return notify('Enter narration text or add a transcript excerpt.');
+    const button = $('vcAiGenerateVoice');
+    button.disabled = true; button.textContent = 'Generating…';
+    $('vcAiVoiceStatus').textContent = 'Preparing speech segments…';
+    $('vcAiVoiceOutput').innerHTML = '<div class="vc-empty">Generating expressive narration audio…</div>';
+    clearVoiceOutput();
+    try {
+      const data = await api('/api/voiceovers','POST',{
+        text:textValue,
+        language:$('vcAiVoiceLanguage').value,
+        voice:$('vcAiVoice').value,
+        translate:$('vcAiTranslateVoice').checked
+      });
+      $('vcAiVoiceStatus').textContent = data.outputText === data.originalText
+        ? 'Voiceover generated · '+data.chunks.length+' audio segment(s) · '+data.voice
+        : 'Translated script and voiceover generated · '+data.chunks.length+' audio segment(s).';
+      const root = $('vcAiVoiceOutput'); root.innerHTML = '';
+      if (data.outputText !== data.originalText) {
+        const translated = document.createElement('p'); translated.className='vc-ai-translation'; translated.textContent=data.outputText; root.appendChild(translated);
+      }
+      data.chunks.forEach((chunk,index)=>{
+        const row=document.createElement('article');row.className='vc-ai-voice-chunk';
+        const heading=document.createElement('b');heading.textContent='Audio segment '+(index+1);
+        const script=document.createElement('p');script.textContent=chunk.text;
+        const binary=atob(chunk.audioBase64),bytes=new Uint8Array(binary.length);
+        for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+        const blob=new Blob([bytes],{type:'audio/wav'}),url=URL.createObjectURL(blob);voiceObjectUrls.push(url);
+        const audio=document.createElement('audio');audio.controls=true;audio.preload='none';audio.src=url;
+        const download=document.createElement('a');download.className='vc-action secondary';download.href=url;download.download='ViceClips-voiceover-'+(index+1)+'.wav';download.textContent='Download WAV';
+        row.append(heading,script,audio,download);root.appendChild(row);
+      });
+      if(!data.chunks.length)root.innerHTML='<div class="vc-empty">No audio segments were returned.</div>';
+    } catch(e) {
+      $('vcAiVoiceStatus').textContent=e.message||'Voice generation failed.';
+      $('vcAiVoiceOutput').innerHTML='<div class="vc-empty">'+escape(e.message||'Voice generation failed.')+'</div>';
+    } finally { button.disabled=false;button.textContent='Generate voiceover'; }
   }
 
   function init() {
