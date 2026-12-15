@@ -156,7 +156,20 @@
             '<div id="vcTeamStatus" class="vc-status-line" role="status" aria-live="polite"></div>' +
           '</section>' +
         '</div>' +
-        '<p class="vc-footer-note">Team Workspace requires a PostgreSQL-backed account. Workspace members share access to the workspace; editors/viewers currently use shared workspace access rather than per-project sharing. Owner/admin members manage invitations and membership. Invitation delivery is manual until an email provider is configured.</p>' +
+        '<section class="vc-panel vc-developer-panel"><div class="vc-ai-cardhead"><div><h2>Developer API & MCP</h2><p>Create workspace-scoped API keys for REST integrations and MCP-compatible AI tools.</p></div><span class="vc-extra-tag">INTEGRATIONS</span></div>'+
+          '<div class="vc-team-api-create"><div class="vc-field"><label for="vcApiKeyLabel">KEY NAME</label><input id="vcApiKeyLabel" maxlength="60" placeholder="e.g. My automation agent"></div>'+
+          '<div class="vc-field"><label for="vcApiKeyExpiry">EXPIRES AFTER</label><select id="vcApiKeyExpiry"><option value="7">7 days</option><option value="30">30 days</option><option value="90" selected>90 days</option><option value="365">1 year</option></select></div></div>'+
+          '<div class="vc-team-api-scopes"><label><input type="checkbox" data-api-scope="workspace:read" checked><span>Workspace read</span></label><label><input type="checkbox" data-api-scope="jobs:read" checked><span>Jobs read</span></label><label><input type="checkbox" data-api-scope="jobs:write"><span>Submit downloads</span></label><label><input type="checkbox" data-api-scope="clips:read" checked><span>Clips read</span></label><label><input type="checkbox" data-api-scope="clips:write"><span>Render clips</span></label><label><input type="checkbox" data-api-scope="ai:run"><span>Run AI tools</span></label><label><input type="checkbox" data-api-scope="timeline:export"><span>Export XML timelines</span></label></div>'+
+          '<button id="vcCreateApiKey" class="vc-action" type="button">Create API key</button>'+
+          '<div id="vcNewApiKey" class="vc-team-invite-result"><div class="vc-empty">Your new key will appear once. Store it somewhere secure.</div></div>'+
+          '<div class="vc-team-api-list" id="vcApiKeyList"><div class="vc-empty">Loading API keys…</div></div>'+
+          '<div class="vc-team-mcp-guide"><h3>MCP connection</h3><p>Use this server URL in an MCP client that supports Streamable HTTP and protocol version 2026-07-28. Authenticate with your API key as a Bearer token.</p><code id="vcMcpEndpoint">https://your-viceclips-domain/mcp</code><button id="vcCopyMcpEndpoint" class="vc-action secondary" type="button">Copy MCP endpoint</button><pre>{
+  "url": "https://your-viceclips-domain/mcp",
+  "headers": { "Authorization": "Bearer YOUR_VICECLIPS_API_KEY" },
+  "protocolVersion": "2026-07-28"
+}</pre><p>Available tools include workspace info, recent jobs, job status, clip listing, source downloads, local clip rendering, transcript generation, AI highlights and FCPXML export. The paired Windows worker must be online for new media jobs.</p></div>'+
+        '</section>'+
+        '<p class="vc-footer-note">Team Workspace requires a PostgreSQL-backed account. Workspace members share access to the workspace; editors/viewers currently use shared workspace access rather than per-project sharing. Owner/admin members manage invitations, membership and API keys. Invitation delivery is manual until an email provider is configured.</p>' +
       '</section>'
     );
   }
@@ -219,6 +232,7 @@
       });
       if(!(data.invites||[]).length)pending.innerHTML='<div class="vc-empty">No pending invitations.</div>';
       $('vcTeamStatus').textContent='Workspace: '+data.workspace.name+' · Your role: '+data.role+'.';
+      await loadDeveloperKeys(data.canManage);
     } catch(error) {
       membersRoot.innerHTML='<div class="vc-empty">'+escapeText(error.message||'Team Workspace is unavailable.')+'</div>';
       $('vcTeamPending').innerHTML='';
@@ -227,6 +241,53 @@
       $('vcTeamInviteRole').disabled=true;
       $('vcTeamStatus').textContent=error.message||'Sign in with a database-backed account to use Team Workspace.';
     }
+  }
+
+
+  async function loadDeveloperKeys(canManage) {
+    const root=$('vcApiKeyList');if(!root)return;
+    root.innerHTML='<div class="vc-empty">Loading API keys…</div>';
+    try {
+      const data=await api('/api/developer/keys','GET');
+      root.innerHTML='';
+      if(!(data.keys||[]).length){root.innerHTML='<div class="vc-empty">No active API keys for this workspace.</div>';return;}
+      data.keys.forEach(key=>{
+        const card=document.createElement('article');card.className='vc-api-key-item';
+        const details=document.createElement('div');details.className='vc-team-member-copy';
+        const label=document.createElement('b');label.textContent=key.label;
+        const prefix=document.createElement('code');prefix.textContent=key.key_prefix+'…';
+        const scopes=document.createElement('small');scopes.textContent=(key.scopes||[]).join(' · ');
+        const lastUsed=document.createElement('small');lastUsed.textContent=key.last_used_at?'Last used '+new Date(key.last_used_at).toLocaleString():'Never used';
+        details.append(label,prefix,scopes,lastUsed);card.append(details);
+        if(canManage){
+          const revoke=document.createElement('button');revoke.type='button';revoke.className='vc-action secondary';revoke.textContent='Revoke';
+          revoke.addEventListener('click',async()=>{try{await api('/api/developer/keys/'+encodeURIComponent(key.id),'DELETE');loadDeveloperKeys(canManage);}catch(error){$('vcTeamStatus').textContent=error.message;}});
+          card.append(revoke);
+        }
+        root.append(card);
+      });
+    } catch(error) {
+      root.innerHTML='<div class="vc-empty">'+escapeText(error.message||'Could not load API keys.')+'</div>';
+    }
+    if($('vcCreateApiKey'))$('vcCreateApiKey').disabled=!canManage;
+  }
+
+  async function createDeveloperApiKey() {
+    const label=$('vcApiKeyLabel').value.trim()||'ViceClips integration';
+    const scopes=Array.from(document.querySelectorAll('[data-api-scope]:checked')).map(input=>input.dataset.apiScope);
+    if(!scopes.length){$('vcTeamStatus').textContent='Select at least one API permission.';return;}
+    const button=$('vcCreateApiKey');button.disabled=true;button.textContent='Creating key…';
+    try {
+      const data=await api('/api/developer/keys','POST',{label,scopes,expiryDays:Number($('vcApiKeyExpiry').value)});
+      const root=$('vcNewApiKey');root.innerHTML='';
+      const note=document.createElement('p');note.textContent='Copy this API key now. ViceClips will not show the full value again.';
+      const key=document.createElement('code');key.className='vc-team-invite-code';key.textContent=data.token;
+      const copy=document.createElement('button');copy.type='button';copy.className='vc-action secondary';copy.textContent='Copy API key';copy.addEventListener('click',()=>copyText(data.token));
+      root.append(note,key,copy);
+      $('vcTeamStatus').textContent='API key created with '+scopes.length+' permission(s).';
+      loadDeveloperKeys(true);
+    } catch(error) {$('vcTeamStatus').textContent=error.message||'Could not create API key.';}
+    finally {button.disabled=false;button.textContent='Create API key';}
   }
 
   async function createTeamInvite() {
@@ -777,6 +838,8 @@
   if ($('vcCalendarUsePack')) $('vcCalendarUsePack').addEventListener('click', useGeneratedPostPack);
   if ($('vcTeamInviteButton')) $('vcTeamInviteButton').addEventListener('click', createTeamInvite);
   if ($('vcTeamAcceptButton')) $('vcTeamAcceptButton').addEventListener('click', acceptTeamInvite);
+  if ($('vcCreateApiKey')) $('vcCreateApiKey').addEventListener('click', createDeveloperApiKey);
+  if ($('vcCopyMcpEndpoint')) $('vcCopyMcpEndpoint').addEventListener('click',()=>copyText($('vcMcpEndpoint').textContent));
   if ($('vcTeamWorkspaceSelect')) $('vcTeamWorkspaceSelect').addEventListener('change', async()=>{
     const workspaceId=$('vcTeamWorkspaceSelect').value;
     if(!workspaceId)return;
