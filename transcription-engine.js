@@ -115,8 +115,11 @@ function buildAssCaptions(words, options = {}) {
   const style = String(options.style || 'karaoke').toLowerCase();
   const styles = {
     karaoke: { font: 'Arial', size: 54, bold: -1, primary: '&H0000FFFF', outline: 4, margin: 90 },
-    bold: { font: 'Arial', size: 58, bold: -1, primary: '&H00FFFFFF', outline: 5, margin: 105 },
-    clean: { font: 'Arial', size: 42, bold: 0, primary: '&H00FFFFFF', outline: 2, margin: 80 }
+    bold: { font: 'Arial Black', size: 58, bold: -1, primary: '&H00FFFFFF', outline: 5, margin: 105 },
+    clean: { font: 'Arial', size: 42, bold: 0, primary: '&H00FFFFFF', outline: 2, margin: 80 },
+    gaming: { font: 'Arial Black', size: 62, bold: -1, primary: '&H0000FFFF', outline: 6, margin: 110 },
+    podcast: { font: 'Arial', size: 44, bold: -1, primary: '&H00FFFFFF', outline: 3, margin: 82 },
+    neon: { font: 'Arial Black', size: 56, bold: -1, primary: '&H00FFFF00', outline: 5, margin: 96 }
   };
   const selected = styles[style] || styles.karaoke;
   const filtered = (Array.isArray(words) ? words : []).filter(word =>
