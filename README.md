@@ -132,9 +132,16 @@ Groq receives the extracted audio for speech recognition and the transcript text
 - Add instructions such as "Find the funniest reactions" or "Keep full setup and payoff; avoid long introductions."
 - Review AI-selected clip times, scores and reasons; save strong moments to Clip Vault.
 - Render with karaoke word progression, bold captions or clean subtitle styling.
-- Set a horizontal crop focus from left to right when filling a vertical/square frame. This is a manually selected crop position, not automatic face tracking.
+- Use sampled-frame AI Reframe to ask the vision model for two or three subject positions, then interpolate the crop between those samples. A manual left-to-right focus slider remains as fallback. This is sampled reframing, not continuous face/object tracking.
+- Choose a second video already imported into ViceClips as a B-roll source, set its source time and the overlay's position/length in the clip, and render it as a picture-in-picture insert. This uses customer-provided footage; it does not search for licensed stock or generate footage.
+- Generate voiceovers in English or Saudi Arabic, optionally translate a short script, preview the WAV segment(s), and download them. Text is split into short requests to respect the speech model's input limit.
+- Use Social Studio's Content Calendar to store planned captions, target platforms and scheduled dates in this browser; copy captions and manually mark entries published.
 
-The AI highlight model currently analyzes transcript context. It does not yet inspect every video frame, verify game events visually, identify speakers, or predict actual platform virality. The existing Smart Highlights scanner remains a separate visual-scene-change beta.
+The AI highlight model currently analyzes transcript context. It does not yet inspect every video frame, verify game events visually, identify speakers, or predict actual platform virality. The existing Smart Highlights scanner remains a separate visual-scene-change beta. AI Reframe samples a small number of frames rather than tracking every frame. B-roll is an imported user video, not AI-generated/stock footage. Voiceovers currently export WAV segments separately and are not mixed into the final clip's audio track. The Content Calendar is a local planner, not an automatic publisher.
+
+### Updating the Windows worker
+
+After deploying a version that changes `public/Start-ViceClips-Worker.ps1`, download the updated Windows helper from the owner setup panel and run it once on the same Windows account. The installed Scheduled Task runs a copy under the user's AppData folder; updating the website alone does not replace that already-installed script. The existing DPAPI worker token should be reused when the helper is pointed at the same ViceClips backend.
 
 ## SaaS database foundation
 
@@ -142,11 +149,16 @@ The AI highlight model currently analyzes transcript context. It does not yet in
 
 This is the schema foundation, not a completed account/billing rollout. The current Express app still uses invite-code sessions, in-memory job maps and temporary media storage. The schema is not yet connected to the request handlers. Real customer accounts, tenant isolation, persistent job recovery, permanent object storage, Stripe checkout/webhooks and social OAuth publishing must be integrated and tested before taking public subscriptions.
 
+The Content Calendar is a browser-local checklist, not an automatic publisher. Direct publishing and analytics require separate approved OAuth applications, platform review/permissions and encrypted token storage.
+
 ## Limitations
 
-- This starter now has a visual scene-change highlight beta and Windows-host clip rendering, but it does not yet include transcript-aware or multimodal AI highlight selection.
-- Automatic speech transcription, animated word-by-word captions, speaker tracking, semantic gaming/podcast/sports recognition, AI B-roll generation, voiceover, dubbing and a full multi-track editor are not implemented.
-- Direct social publishing, OAuth connections, post scheduling and performance analytics are not implemented.
+- Semantic AI highlight selection is transcript-based; full multimodal video understanding, automatic gameplay-event verification and speaker identity tracking are not implemented.
+- AI Reframe uses a few sampled frames; it is not continuous face/object tracking.
+- Customer-provided B-roll picture-in-picture is supported; licensed stock-footage search and AI-generated B-roll are not implemented.
+- Voiceovers can be generated as separate English or Saudi Arabic WAV segments; the editor does not yet mix those generated segments into the final clip audio track.
+- The Content Calendar is local planning only. Social OAuth, automatic publishing and platform analytics are not implemented.
+- A full multi-track timeline editor with draggable video, B-roll, music, voiceover and caption layers is still future work.
 - Jobs, queue state, source files and finished clips remain in temporary server storage and in-memory maps. They are not durable across a backend restart; this is not yet production-ready multi-tenant SaaS storage.
 - The current access-code workspace is shared. It is not yet separate customer accounts with tenant isolation, billing, metered credits or per-user quotas.
 - The owner Windows PC must remain powered on, signed in and connected to the internet. Only one worker processes its tasks at a time.
