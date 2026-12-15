@@ -466,6 +466,42 @@ function Invoke-ClipJob($Job) {
             }
         }
 
+        $reframePoints = @()
+        if ($Job.smartReframe -eq $true) {
+            try {
+                $clipDuration = [double]$Job.end - [double]$Job.start
+                $sampleRelativeTimes = @([Math]::Max(0.05, $clipDuration * 0.15), ($clipDuration * 0.5), [Math]::Max(0.1, $clipDuration * 0.85))
+                $framePayload = @()
+                for ($frameIndex = 0; $frameIndex -lt $sampleRelativeTimes.Count; $frameIndex++) {
+                    $relativeTime = [double]$sampleRelativeTimes[$frameIndex]
+                    $absoluteTime = [double]$Job.start + $relativeTime
+                    $framePath = Join-Path $jobDir ('reframe-' + $frameIndex + '.jpg')
+                    & $FfmpegPath -hide_banner -loglevel error -y -ss $absoluteTime -i $sourcePath -frames:v 1 -vf 'scale=640:360:force_original_aspect_ratio=decrease,pad=640:360:(ow-iw)/2:(oh-ih)/2' -q:v 5 $framePath 2>&1 | ForEach-Object { }
+                    if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $framePath)) {
+                        $encoded = [Convert]::ToBase64String([IO.File]::ReadAllBytes($framePath))
+                        $framePayload += @{ time = $relativeTime; imageBase64 = $encoded }
+                    }
+                }
+                if ($framePayload.Count -ge 2) {
+                    Write-Status 'Asking the vision model for sampled subject positions.'
+                    $visionHeaders = @{ Authorization = 'Bearer ' + $script:WorkerToken }
+                    $visionUri = $script:ServerUrl.TrimEnd('/') + '/api/worker/clips/' + $jobId + '/reframe'
+                    $visionBody = @{ frames = @($framePayload) } | ConvertTo-Json -Depth 8 -Compress
+                    $visionResponse = Invoke-WebRequest -UseBasicParsing -Uri $visionUri -Method Post -Headers $visionHeaders -ContentType 'application/json' -Body $visionBody -TimeoutSec 180
+                    $visionResult = $visionResponse.Content | ConvertFrom-Json
+                    if ($visionResult.ok -and $visionResult.points) {
+                        $reframePoints = @($visionResult.points | Sort-Object { [double]$_.time })
+                        Write-Status ('AI Reframe received ' + $reframePoints.Count + ' subject positions.')
+                    }
+                } else {
+                    Write-Status 'AI Reframe could not sample enough frames; using the selected manual focus.'
+                }
+            } catch {
+                Write-Status ('AI Reframe failed; using the selected manual focus instead: ' + $_.Exception.Message)
+                $reframePoints = @()
+            }
+        }
+
         $size = switch ([string]$Job.aspectRatio) {
             '1:1'  { @(1080,1080) }
             '16:9' { @(1920,1080) }
@@ -483,8 +519,30 @@ function Invoke-ClipJob($Job) {
                     $focusPercent = [Math]::Max(0.0, [Math]::Min(100.0, $parsedFocus))
                 }
             }
-            $focusFactor = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.###}', ($focusPercent / 100.0))
-            $cropX = '(iw-ow)*' + $focusFactor
+            if ($reframePoints.Count -ge 2) {
+                $points = @($reframePoints | Sort-Object { [double]$_.time })
+                $first = $points[0]
+                $last = $points[$points.Count - 1]
+                $p0 = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.###}', [Math]::Max(0.0, [Math]::Min(1.0, [double]$first.centerX)))
+                $p1 = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.###}', [Math]::Max(0.0, [Math]::Min(1.0, [double]$last.centerX)))
+                $clipDuration = [double]$Job.end - [double]$Job.start
+                if ($points.Count -ge 3) {
+                    $middle = $points[1]
+                    $pm = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.###}', [Math]::Max(0.0, [Math]::Min(1.0, [double]$middle.centerX)))
+                    $split = [Math]::Max(0.05, [Math]::Min($clipDuration - 0.05, [double]$middle.time))
+                    $splitText = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.###}', $split)
+                    $leftExpression = $p0 + '+(' + $pm + '-' + $p0 + ')*t/' + $splitText
+                    $rightExpression = $pm + '+(' + $p1 + '-' + $pm + ')*(t-' + $splitText + ')/' + [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.###}', [Math]::Max(0.05, $clipDuration - $split))
+                    $focusExpression = 'if(lt(t,' + $splitText + '),' + $leftExpression + ',' + $rightExpression + ')'
+                } else {
+                    $focusExpression = $p0 + '+(' + $p1 + '-' + $p0 + ')*t/' + [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.###}', [Math]::Max(0.05, $clipDuration))
+                }
+                $focusExpression = $focusExpression.Replace(',', '\,')
+                $cropX = 'max(0\,min(iw-ow\,iw*(' + $focusExpression + ')-ow/2))'
+            } else {
+                $focusFactor = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.###}', ($focusPercent / 100.0))
+                $cropX = '(iw-ow)*' + $focusFactor
+            }
             $videoFilter = "scale=\${width}:\${height}:force_original_aspect_ratio=increase,crop=\${width}:\${height}:\${cropX}:(ih-oh)/2,setsar=1"
         }
 
