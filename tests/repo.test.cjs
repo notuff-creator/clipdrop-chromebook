@@ -908,3 +908,38 @@ test('AI Studio exposes timed video dubbing and browser WAV assembly', async () 
   assert.match(script,/OfflineAudioContext/);
   assert.match(script,/\/api\/dubbing/);
 });
+
+
+test('clip jobs retain the selected thumbnail frame and cover style for the Windows worker', async () => {
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'viceclips-thumbnail-settings-'));
+  const sourceId='thumbnail-source-'+crypto.randomUUID();
+  app.locals.jobs.set(sourceId,{
+    id:sourceId,status:'completed',filePath:path.join(dir,'source.mp4'),
+    filename:'source.mp4',duration:60,audioOnly:false,workspaceId:'legacy-shared'
+  });
+  try {
+    const response=await call('/api/clip',{
+      method:'POST',
+      headers:auth({'Content-Type':'application/json'}),
+      body:JSON.stringify({
+        sourceId,start:0,end:30,aspectRatio:'9:16',
+        thumbnailText:'BEST MOMENT',
+        thumbnailTime:12.5,
+        thumbnailStyle:'neon',
+        thumbnailColor:'#A55CFF'
+      })
+    });
+    assert.equal(response.status,202,await response.clone().text());
+    const data=await response.json();
+    const clip=app.locals.clips.get(data.id);
+    assert.equal(clip.thumbnailText,'BEST MOMENT');
+    assert.equal(clip.thumbnailTime,12.5);
+    assert.equal(clip.thumbnailStyle,'neon');
+    assert.equal(clip.thumbnailColor,'#A55CFF');
+    await fs.promises.rm(clip.dir,{recursive:true,force:true});
+    app.locals.clips.delete(data.id);
+  } finally {
+    app.locals.jobs.delete(sourceId);
+    await fs.promises.rm(dir,{recursive:true,force:true});
+  }
+});
