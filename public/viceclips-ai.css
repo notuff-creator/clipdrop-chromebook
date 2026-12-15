@@ -165,3 +165,9 @@
 :root[data-theme="light"] .vc-ai-dub-line span{color:#40536c}
 @media(max-width:850px){.vc-ai-dub-settings{grid-template-columns:1fr 1fr}.vc-ai-dub-settings .vc-field:last-child{grid-column:1/-1}}
 @media(max-width:560px){.vc-ai-dub-settings{grid-template-columns:1fr}.vc-ai-dub-settings .vc-field:last-child{grid-column:auto}.vc-ai-dub-line{grid-template-columns:72px minmax(0,1fr)}}
+
+
+.vc-ai-thumbnail-time,.vc-ai-thumbnail-style,.vc-ai-thumbnail-color{min-width:0}
+.vc-ai-thumbnail-time input,.vc-ai-thumbnail-style select{width:100%;min-width:0}
+.vc-ai-thumbnail-color input[type=color]{width:100%;height:38px;padding:3px;border:1px solid #ffffff18;border-radius:10px;background:#0e1118}
+:root[data-theme="light"] .vc-ai-thumbnail-color input[type=color]{background:#f8fafc;border-color:#d4dce6}
