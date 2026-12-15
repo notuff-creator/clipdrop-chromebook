@@ -750,7 +750,10 @@ function Invoke-ClipJob($Job) {
                     }
                 }
                 $thumbnailColor = [string]$Job.thumbnailColor
-                if ($thumbnailColor -notmatch '^#[0-9a-fA-F]{6}
+                if ($thumbnailColor -notmatch '^[#][a-fA-F0-9]{6}$') { $thumbnailColor = '#ffffff' }
+                $thumbnailFfmpegColor = '0x' + $thumbnailColor.Substring(1)
+                $thumbnailFilter = ('drawtext=fontfile="{0}":textfile="{1}":fontcolor={2}:fontsize={3}:borderw={4}:bordercolor={5}:box={6}:boxcolor={7}:boxborderw=20:x=(w-text_w)/2:y={8},setsar=1' -f $safeThumbnailFont,$safeThumbnailTitle,$thumbnailFfmpegColor,$thumbnailFontSize,$thumbnailBorder,$thumbnailBorderColor,$thumbnailBox,$thumbnailBoxColor,$thumbnailY)
+            }
             & $FfmpegPath -hide_banner -loglevel error -y -ss $thumbnailTimeText -i $outputPath -frames:v 1 -vf $thumbnailFilter -q:v 2 -update 1 $thumbnailPath 2>&1 | ForEach-Object { }
             if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $thumbnailPath) -and (Get-Item -LiteralPath $thumbnailPath).Length -gt 128) {
                 $thumbnailUri = $script:ServerUrl.TrimEnd('/') + '/api/worker/clips/' + $jobId + '/thumbnail'
