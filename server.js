@@ -2124,15 +2124,18 @@ app.post('/api/ai-highlights', privateApi, async (req, res) => {
     const contentType = String(req.body.contentType || 'general').slice(0, 32);
     const instructions = String(req.body.instructions || '').trim().slice(0, 500);
     const id = crypto.randomUUID();
+    const creditReservationKey = 'ai-highlights:' + id;
+    const creditReservation = await reserveWorkspaceCredits(req.workspaceId,3,'AI highlight analysis',creditReservationKey,{transcriptionId,contentType});
     const task = {
       id, transcriptionId, transcription, clipCount, clipSeconds, contentType, instructions, workspaceId:req.workspaceId || 'legacy-shared',
+      creditReservationKey, creditsReserved:creditReservation.charged?creditReservation.amount:0,
       status: 'processing', progress: 0, message: 'Starting AI analysis', suggestions: [], createdAt: Date.now()
     };
     aiHighlightJobs.set(id, task);
     res.status(202).json({ id, status: task.status });
     setImmediate(() => runAiHighlightAnalysis(task));
   } catch (error) {
-    apiError(res, error, 400);
+    apiError(res, error, error && error.code === 'INSUFFICIENT_CREDITS' ? 402 : 400);
   }
 });
 
@@ -2403,10 +2406,16 @@ app.post('/api/clip', privateApi, async (req, res) => {
       }
     }
     const id = crypto.randomUUID();
+    const creditCost = 2 + (transcriptionId ? 2 : 0) + (smartReframe ? 3 : 0) + (brollSourceId ? 1 : 0) + (voiceoverAssetId ? 1 : 0);
+    const creditReservationKey = 'clip-render:' + id;
+    const creditReservation = await reserveWorkspaceCredits(req.workspaceId,creditCost,'Video clip render',creditReservationKey,{
+      sourceId,aspectRatio,captions:!!transcriptionId,smartReframe,broll:!!brollSourceId,voiceover:!!voiceoverAssetId
+    });
     const dir = path.join(ROOT, 'clip-' + id);
     await fsp.mkdir(dir, { recursive: true });
     const clip = {
       id, dir, sourceId, start, end, duration, aspectRatio, layout, workspaceId:req.workspaceId || 'legacy-shared',
+      creditReservationKey, creditsReserved:creditReservation.charged?creditReservation.amount:0,
       overlayText, overlayColor, audioEnhance, focalX, smartReframe, brollSourceId, brollSourceStart, brollAt, brollDuration, voiceoverAssetId, voiceoverAt, voiceoverVolume, transcriptionId, captionStyle, thumbnailText,
       status: 'queued', progress: 0,
       message: onlineWindowsWorkers().length
@@ -2418,7 +2427,7 @@ app.post('/api/clip', privateApi, async (req, res) => {
     clips.set(id, clip);
     res.status(202).json({ id, status: clip.status, message: clip.message });
   } catch (error) {
-    apiError(res, error, 400);
+    apiError(res, error, error && error.code === 'INSUFFICIENT_CREDITS' ? 402 : 400);
   }
 });
 app.get('/api/clip/:id',privateApi,(req,res) => {
