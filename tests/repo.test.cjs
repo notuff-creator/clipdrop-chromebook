@@ -664,3 +664,53 @@ test('legacy invite workspace cannot read sources or clips owned by another cust
     fs.rmSync(dir,{recursive:true,force:true});
   }
 });
+
+
+test('billing status explains that personal accounts are required and checkout never opens without one', async () => {
+  const status = await call('/api/billing/status',{headers:auth()});
+  assert.equal(status.status,200);
+  const data=await status.json();
+  assert.equal(data.enabled,false);
+  assert.equal(data.accountRequired,true);
+
+  const checkout=await call('/api/billing/checkout',{
+    method:'POST',
+    headers:auth({'Content-Type':'application/json'}),
+    body:JSON.stringify({plan:'creator'})
+  });
+  assert.equal(checkout.status,403);
+
+  const portal=await call('/api/billing/portal',{
+    method:'POST',
+    headers:auth({'Content-Type':'application/json'}),
+    body:JSON.stringify({})
+  });
+  assert.equal(portal.status,403);
+});
+
+test('Stripe webhook rejects unsigned events', async () => {
+  const previous=process.env.STRIPE_WEBHOOK_SECRET;
+  process.env.STRIPE_WEBHOOK_SECRET='viceclips-test-stripe-webhook-secret';
+  try {
+    const response=await call('/api/billing/webhook',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({id:'evt_test_unsigned',type:'invoice.paid',data:{object:{}}})
+    });
+    assert.equal(response.status,400);
+  } finally {
+    if(previous===undefined)delete process.env.STRIPE_WEBHOOK_SECRET;
+    else process.env.STRIPE_WEBHOOK_SECRET=previous;
+  }
+});
+
+test('billing page assets are included in the Clip Vault app shell', async () => {
+  const [script,style]=await Promise.all([
+    (await call('/viceclips-pro.js')).text(),
+    (await call('/viceclips-pro.css')).text()
+  ]);
+  assert.match(script,/Billing & Credits/);
+  assert.match(script,/\/api\/billing\/checkout/);
+  assert.match(script,/\/api\/billing\/portal/);
+  assert.match(style,/vc-billing-grid/);
+});
