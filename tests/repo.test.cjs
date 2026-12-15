@@ -756,3 +756,37 @@ test('AI Studio exposes thumbnail title and branded caption choices', async () =
   assert.match(script,/Gaming Impact/);
   assert.match(script,/Download thumbnail/);
 });
+
+
+test('finished clips can export a workspace-scoped FCPXML timeline', async () => {
+  const sourceId='xml-source-'+crypto.randomUUID();
+  const clipId='xml-clip-'+crypto.randomUUID();
+  const brollId='xml-broll-'+crypto.randomUUID();
+  const voiceId='xml-voice-'+crypto.randomUUID();
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'viceclips-xml-test-'));
+  app.locals.jobs.set(sourceId,{id:sourceId,status:'completed',filePath:path.join(dir,'source.mp4'),filename:'main & source.mp4',duration:90,workspaceId:'legacy-shared'});
+  app.locals.jobs.set(brollId,{id:brollId,status:'completed',filePath:path.join(dir,'broll.mp4'),filename:'broll.mp4',duration:40,workspaceId:'legacy-shared'});
+  app.locals.voiceoverAssets.set(voiceId,{id:voiceId,filePath:path.join(dir,'voice.wav'),filename:'voice.wav',createdAt:Date.now(),workspaceId:'legacy-shared'});
+  app.locals.clips.set(clipId,{
+    id:clipId,status:'completed',filePath:path.join(dir,'rendered.mp4'),filename:'finished.mp4',
+    start:10,end:40,duration:30,aspectRatio:'9:16',workspaceId:'legacy-shared',
+    brollSourceId:brollId,brollSourceStart:2,brollAt:4,brollDuration:5,
+    voiceoverAssetId:voiceId,voiceoverAt:3
+  });
+  try {
+    const response=await call('/api/clip/'+clipId+'/edit-xml',{headers:auth()});
+    assert.equal(response.status,200);
+    assert.match(response.headers.get('content-type')||'',/application\\/xml/);
+    const xml=await response.text();
+    assert.match(xml,/<fcpxml version="1.10">/);
+    assert.match(xml,/main &amp; source\\.mp4/);
+    assert.match(xml,/lane="1"/);
+    assert.match(xml,/lane="-1"/);
+  } finally {
+    app.locals.clips.delete(clipId);
+    app.locals.jobs.delete(sourceId);
+    app.locals.jobs.delete(brollId);
+    app.locals.voiceoverAssets.delete(voiceId);
+    fs.rmSync(dir,{recursive:true,force:true});
+  }
+});
