@@ -1363,11 +1363,12 @@ app.post('/api/worker/transcriptions/:id/chunks', windowsWorkerApi, async (req, 
     task.error = String(error && error.message || 'The speech chunk could not be transcribed.').slice(0, 360);
     task.message = task.error;
     task.finishedAt = Date.now();
+    await refundTaskCredits(task,'Refund failed video transcription');
     res.status(400).json({ error: task.error });
   }
 });
 
-app.post('/api/worker/transcriptions/:id/complete', windowsWorkerApi, (req, res) => {
+app.post('/api/worker/transcriptions/:id/complete', windowsWorkerApi, async (req, res) => {
   const task = transcriptionJobs.get(req.params.id);
   if (!task || task.status !== 'processing' || task.assignedWorkerId !== req.worker.id) {
     return res.status(404).json({ error: 'That transcription is no longer assigned to this Windows host.' });
@@ -1377,6 +1378,7 @@ app.post('/api/worker/transcriptions/:id/complete', windowsWorkerApi, (req, res)
     task.error = 'No speech words were detected in this source.';
     task.message = task.error;
     task.finishedAt = Date.now();
+    await refundTaskCredits(task,'Refund transcription with no detected speech');
     return res.status(422).json({ error: task.error });
   }
   task.words.sort((a, b) => a.start - b.start);
@@ -1388,7 +1390,7 @@ app.post('/api/worker/transcriptions/:id/complete', windowsWorkerApi, (req, res)
   res.json({ ok: true, words: task.words.length });
 });
 
-app.post('/api/worker/transcriptions/:id/fail', windowsWorkerApi, (req, res) => {
+app.post('/api/worker/transcriptions/:id/fail', windowsWorkerApi, async (req, res) => {
   const task = transcriptionJobs.get(req.params.id);
   if (!task || task.status !== 'processing' || task.assignedWorkerId !== req.worker.id) {
     return res.status(404).json({ error: 'That transcription is no longer assigned to this Windows host.' });
@@ -1397,6 +1399,7 @@ app.post('/api/worker/transcriptions/:id/fail', windowsWorkerApi, (req, res) => 
   task.error = String(req.body.error || 'The Windows host could not transcribe this source.').slice(0, 360);
   task.message = task.error;
   task.finishedAt = Date.now();
+  await refundTaskCredits(task,'Refund failed video transcription');
   res.json({ ok: true });
 });
 
@@ -1530,7 +1533,7 @@ app.post('/api/worker/clips/:id/progress', windowsWorkerApi, (req, res) => {
   res.json({ ok: true });
 });
 
-app.post('/api/worker/clips/:id/fail', windowsWorkerApi, (req, res) => {
+app.post('/api/worker/clips/:id/fail', windowsWorkerApi, async (req, res) => {
   const clip = clips.get(req.params.id);
   if (!clip || clip.status !== 'processing' || clip.assignedWorkerId !== req.worker.id) {
     return res.status(404).json({ error: 'That clip render is no longer assigned to this Windows host.' });
@@ -1540,6 +1543,7 @@ app.post('/api/worker/clips/:id/fail', windowsWorkerApi, (req, res) => {
   clip.message = clip.error;
   clip.finishedAt = Date.now();
   clip.leaseAt = Date.now();
+  await refundTaskCredits(clip,'Refund failed clip render');
   res.json({ ok: true });
 });
 
@@ -2057,6 +2061,7 @@ async function runAiHighlightAnalysis(task) {
     task.error = String(error && error.message || 'AI highlight analysis failed.').slice(0, 360);
     task.message = task.error;
     task.finishedAt = Date.now();
+    await refundTaskCredits(task,'Refund failed AI highlight analysis');
   }
 }
 
