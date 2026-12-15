@@ -739,7 +739,7 @@ test('Windows worker thumbnail upload produces a secure workspace-scoped JPEG do
     assert.ok(ticket.url.includes('/thumbnail?ticket='));
     const imageResponse = await call(ticket.url);
     assert.equal(imageResponse.status,200);
-    assert.match(imageResponse.headers.get('content-type') || '',/image\\/jpeg/);
+    assert.ok((imageResponse.headers.get('content-type') || '').includes('image/jpeg'));
     assert.equal((await imageResponse.arrayBuffer()).byteLength,jpeg.length);
   } finally {
     app.locals.clips.delete(clipId);
