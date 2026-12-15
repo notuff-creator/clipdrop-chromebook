@@ -757,12 +757,15 @@
         if(at>=duration)continue;
         const source=offline.createBufferSource();
         source.buffer=item.buffer;
-        const rate=Math.max(1,Math.min(1.8,item.buffer.duration/slot));
+        const requiredRate=item.buffer.duration/slot;
+        if(requiredRate>1.65) {
+          throw new Error('Translated line '+(Number(item.segment.index)+1)+' is too long for its original speech window. Try a shorter section or a different translation language.');
+        }
+        const rate=Math.max(1,requiredRate);
         source.playbackRate.value=rate;
         const gain=offline.createGain();gain.gain.value=0.95;
         source.connect(gain);gain.connect(offline.destination);
-        const usable=Math.min(item.buffer.duration,slot*rate);
-        source.start(at,0,Math.max(0.01,usable));
+        source.start(at,0,Math.max(0.01,item.buffer.duration));
       }
       const rendered=await offline.startRendering();
       return encodeMonoWav(rendered);
