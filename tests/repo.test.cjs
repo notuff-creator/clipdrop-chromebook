@@ -568,3 +568,56 @@ test('AI clip and B-roll UI exposes controls while preserving the existing manua
   assert.match(workerScript,/broll-source/);
   assert.match(workerScript,/filter_complex/);
 });
+
+
+test('generated WAV assets can be attached to a clip with B-roll and voiceover timing', async () => {
+  const rootDir = fs.mkdtempSync(path.join(os.tmpdir(),'viceclips-audio-track-test-'));
+  const mainPath = path.join(rootDir,'main.mp4');
+  const brollPath = path.join(rootDir,'broll.mp4');
+  fs.writeFileSync(mainPath, Buffer.from('source-video-placeholder'));
+  fs.writeFileSync(brollPath, Buffer.from('broll-video-placeholder'));
+  const mainId = 'test-main-with-audio';
+  const brollId = 'test-broll-with-audio';
+  app.locals.jobs.set(mainId,{id:mainId,status:'completed',filePath:mainPath,filename:'main.mp4',audioOnly:false,createdAt:Date.now(),dir:rootDir});
+  app.locals.jobs.set(brollId,{id:brollId,status:'completed',filePath:brollPath,filename:'broll.mp4',audioOnly:false,createdAt:Date.now(),dir:rootDir});
+
+  const wav = Buffer.alloc(256);
+  wav.write('RIFF',0,'ascii');
+  wav.writeUInt32LE(248,4);
+  wav.write('WAVE',8,'ascii');
+  const assetResponse = await call('/api/voiceover-assets',{
+    method:'POST',
+    headers:auth({'Content-Type':'audio/wav','X-ViceClips-Filename':'voiceover.wav'}),
+    body:wav
+  });
+  assert.equal(assetResponse.status,201);
+  const asset = await assetResponse.json();
+  assert.ok(app.locals.voiceoverAssets.has(asset.id));
+
+  const clipResponse = await call('/api/clip',{
+    method:'POST',
+    headers:auth({'Content-Type':'application/json'}),
+    body:JSON.stringify({
+      sourceId:mainId,start:0,end:10,aspectRatio:'9:16',
+      brollSourceId:brollId,brollSourceStart:1,brollAt:2,brollDuration:5,
+      voiceoverAssetId:asset.id,voiceoverAt:3,voiceoverVolume:0.8
+    })
+  });
+  assert.equal(clipResponse.status,202);
+  const clip = await clipResponse.json();
+  const saved = app.locals.clips.get(clip.id);
+  assert.equal(saved.brollSourceId,brollId);
+  assert.equal(saved.brollAt,2);
+  assert.equal(saved.voiceoverAssetId,asset.id);
+  assert.equal(saved.voiceoverAt,3);
+  assert.equal(saved.voiceoverVolume,0.8);
+
+  await fs.promises.rm(saved.dir,{recursive:true,force:true});
+  app.locals.clips.delete(clip.id);
+  const savedAsset=app.locals.voiceoverAssets.get(asset.id);
+  if(savedAsset) await fs.promises.rm(savedAsset.dir,{recursive:true,force:true});
+  app.locals.voiceoverAssets.delete(asset.id);
+  app.locals.jobs.delete(mainId);
+  app.locals.jobs.delete(brollId);
+  fs.rmSync(rootDir,{recursive:true,force:true});
+});
