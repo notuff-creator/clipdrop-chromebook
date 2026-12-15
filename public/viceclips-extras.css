@@ -154,3 +154,23 @@
 :root[data-theme="light"] #vcTeamWorkspaceSelect{background:#f8fafc;color:#263448;border-color:#d4dce6}
 @media(max-width:900px){.vc-team-grid{grid-template-columns:1fr}}
 @media(max-width:540px){.vc-team-member,.vc-team-pending-item{align-items:flex-start;flex-direction:column}.vc-team-member-meta{justify-content:flex-start}}
+
+
+.vc-developer-panel{margin-top:16px}
+.vc-team-api-create{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(140px,.7fr);gap:10px;align-items:end}
+.vc-team-api-scopes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0 14px}
+.vc-team-api-scopes label{display:flex;align-items:center;gap:8px;padding:9px 10px;border:1px solid var(--border,#ffffff16);border-radius:10px;background:var(--panel-soft,#ffffff05);font-size:10px;color:inherit}
+.vc-team-api-scopes input{accent-color:#c4ccd7}
+.vc-team-api-list{display:grid;gap:8px;margin-top:13px}
+.vc-api-key-item{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:12px;border:1px solid var(--border,#ffffff16);border-radius:12px;background:var(--panel-soft,#ffffff05)}
+.vc-api-key-item code{font-size:9px;color:var(--muted,#9fa8b7)}
+.vc-api-key-item .vc-action{font-size:9px;padding:7px 9px}
+.vc-team-mcp-guide{margin-top:18px;padding:14px;border:1px solid var(--border,#ffffff18);border-radius:12px;background:var(--panel-soft,#ffffff05)}
+.vc-team-mcp-guide h3{font-size:12px;margin:0 0 7px}
+.vc-team-mcp-guide p{font-size:10px;line-height:1.6;color:var(--muted,#9fa8b7);margin:8px 0}
+.vc-team-mcp-guide>code{display:block;padding:10px;border-radius:9px;background:#080a0e;color:#e7edf4;font-size:10px;overflow-wrap:anywhere}
+.vc-team-mcp-guide pre{margin:10px 0;padding:12px;border-radius:9px;background:#080a0e;color:#d8e0ec;white-space:pre-wrap;overflow-wrap:anywhere;font-size:9px;line-height:1.55}
+:root[data-theme="light"] .vc-team-api-scopes label,:root[data-theme="light"] .vc-api-key-item,:root[data-theme="light"] .vc-team-mcp-guide{background:#f8fafc;border-color:#e0e5ec}
+:root[data-theme="light"] .vc-team-mcp-guide>code,:root[data-theme="light"] .vc-team-mcp-guide pre{background:#edf1f6;color:#263448}
+:root[data-theme="light"] .vc-team-mcp-guide p,:root[data-theme="light"] .vc-api-key-item code{color:#718095}
+@media(max-width:720px){.vc-team-api-create{grid-template-columns:1fr}.vc-team-api-scopes{grid-template-columns:repeat(2,minmax(0,1fr))}}
