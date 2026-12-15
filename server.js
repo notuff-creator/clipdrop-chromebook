@@ -1574,6 +1574,66 @@ app.get('/api/ai-highlights/:id', privateApi, (req, res) => {
 });
 
 
+
+app.post('/api/social/copy', privateApi, async (req, res) => {
+  const apiKey = groqApiKey();
+  if (!apiKey) return res.status(503).json({ error: 'AI social copy is not configured. The owner must add VICECLIPS_GROQ_API_KEY to the hosting environment.' });
+  try {
+    const moment = String(req.body.moment || '').trim().slice(0, 800);
+    if (!moment) throw new Error('Describe the clip or moment first.');
+    const platform = String(req.body.platform || 'TikTok');
+    const allowedPlatforms = ['TikTok','YouTube Shorts','Instagram Reels','Facebook Reels','LinkedIn','X'];
+    if (!allowedPlatforms.includes(platform)) throw new Error('Choose a supported social platform.');
+    const contentType = String(req.body.contentType || 'general').slice(0, 32);
+    const sourceTitle = String(req.body.sourceTitle || '').slice(0, 100);
+    const tone = String(req.body.tone || 'engaging, natural and not clickbait').slice(0, 120);
+    const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'openai/gpt-oss-20b',
+        temperature: 0.55,
+        max_completion_tokens: 1800,
+        response_format: { type: 'json_object' },
+        messages: [
+          {
+            role: 'system',
+            content: 'You are a professional social video producer. Write accurate, platform-native social copy based only on the user-provided moment. Never invent events, statistics, quotes or claims. Make the hook specific, avoid generic clickbait, and respect platform tone. Return JSON only with: title (one short title), caption (platform-ready caption/description), hashtags (array of 3-8 relevant tags, without duplicate tags), hooks (array of 5 distinct short opening hooks).'
+          },
+          {
+            role: 'user',
+            content: JSON.stringify({ platform, contentType, sourceTitle, moment, tone })
+          }
+        ]
+      }),
+      signal: AbortSignal.timeout(90000)
+    });
+    const raw = await response.text();
+    let data;
+    try { data = JSON.parse(raw); } catch { throw new Error('The social copy model returned an invalid response.'); }
+    if (!response.ok) {
+      const message = data && data.error && data.error.message;
+      throw new Error(message || 'AI social copy failed (' + response.status + ').');
+    }
+    const answer = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+    let generated;
+    try { generated = typeof answer === 'string' ? JSON.parse(answer) : answer; }
+    catch { throw new Error('AI social copy did not return valid JSON.'); }
+    const hashtags = Array.isArray(generated && generated.hashtags)
+      ? generated.hashtags.map(tag => String(tag).replace(/^#+/,'').replace(/[^A-Za-z0-9_]/g,'')).filter(Boolean).slice(0,8)
+      : [];
+    const hooks = Array.isArray(generated && generated.hooks)
+      ? generated.hooks.map(hook => String(hook).trim().slice(0,180)).filter(Boolean).slice(0,5)
+      : [];
+    const title = String(generated && generated.title || '').trim().slice(0,140);
+    const caption = String(generated && generated.caption || '').trim().slice(0,1800);
+    if (!title || !caption) throw new Error('The AI social copy response was missing a title or caption.');
+    res.json({ title, caption, hashtags: hashtags.map(tag => '#' + tag), hooks, platform });
+  } catch (error) {
+    apiError(res, error, 400);
+  }
+});
+
 function splitSpeechText(value, limit = 180) {
   const words = String(value || '').trim().split(/\s+/).filter(Boolean);
   const chunks = [];
