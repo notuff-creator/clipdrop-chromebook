@@ -36,6 +36,20 @@ CREATE TABLE IF NOT EXISTS vc_workspace_members (
 );
 CREATE INDEX IF NOT EXISTS vc_workspace_members_user_idx ON vc_workspace_members(user_id);
 
+CREATE TABLE IF NOT EXISTS vc_workspace_invites (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  workspace_id UUID NOT NULL REFERENCES vc_workspaces(id) ON DELETE CASCADE,
+  invited_email TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('editor','viewer')),
+  token_hash BYTEA NOT NULL UNIQUE,
+  created_by UUID REFERENCES vc_users(id) ON DELETE SET NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  accepted_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS vc_workspace_invites_workspace_idx ON vc_workspace_invites(workspace_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS vc_workspace_invites_email_idx ON vc_workspace_invites(lower(invited_email)) WHERE accepted_at IS NULL;
+
 CREATE TABLE IF NOT EXISTS vc_sessions (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES vc_users(id) ON DELETE CASCADE,
