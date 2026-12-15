@@ -919,6 +919,7 @@ function go(view){
  $('crumb').textContent=view==='studio'?'Clip Studio':view[0].toUpperCase()+view.slice(1);
  if(view==='studio'){
   refreshSources();
+  refreshEditorTracks();
   if(requested==='import' && $('quickUrl') && $('quickUrl').value.trim()) $('mediaUrl').value=$('quickUrl').value.trim();
   if($('clipSource').value && !$('clipPreview').getAttribute('src')) loadSourcePreview($('clipSource').value);
   if(requested==='import') $('mediaUrl').focus();
@@ -1297,6 +1298,7 @@ function refreshSources(){
  if(!vids.length){
   const option=document.createElement('option');option.value='';option.textContent='Complete a video download first';select.appendChild(option);
   $('studioSourceTitle').textContent='No source selected';$('studioSourceMeta').textContent='Complete a video download to preview it.';$('detailsSourceTitle').textContent='No video selected';$('detailsSourceMeta').textContent='Your completed downloads appear here.';
+  refreshEditorTracks();
   return;
  }
  vids.forEach(source=>{const option=document.createElement('option');option.value=source.id;option.textContent=source.title;select.appendChild(option);});
@@ -1308,6 +1310,7 @@ function refreshSources(){
   $('detailsSourceTitle').textContent=source.title||'Downloaded video';
   $('detailsSourceMeta').textContent='Original source file · Local server storage';
  }
+ refreshEditorTracks();
 }
 async function loadSourcePreview(sourceId){
  const source=sources.find(item=>item.id===sourceId);
@@ -1316,6 +1319,7 @@ async function loadSourcePreview(sourceId){
  $('studioSourceMeta').textContent='Loading preview…';
  $('detailsSourceTitle').textContent=source.title||'Downloaded video';
  $('detailsSourceMeta').textContent='Original source file · Local server storage';
+ refreshEditorTracks();
  const video=$('clipPreview');
  video.pause();video.removeAttribute('src');video.load();
  $('videoStage').classList.remove('has-video');$('videoEmpty').style.display='flex';
@@ -1342,8 +1346,31 @@ $('renderClip').addEventListener('click',async()=>{
  const start=Number($('clipStart').value),end=Number($('clipEnd').value);
  if(!Number.isFinite(start)||!Number.isFinite(end)||end-start<1||end-start>180)return notify('Choose a clip between 1 and 180 seconds.');
  $('clipStatus').classList.add('show');$('clipState').textContent='Starting render';$('clipPercent').textContent='0%';$('clipBar').style.width='0%';$('clipError').textContent='';
+ const brollSourceId=$('editorBrollSource').value;
+ const voiceoverAssetId=$('editorVoiceTrack').value;
+ const transcriptionId=$('editorTranscript').value;
+ const renderBody={
+  sourceId,start,end,
+  aspectRatio:$('editorAspectRatio').value,
+  layout:'fill',
+  audioEnhance:$('editorAudioEnhance').checked,
+  focalX:Number($('editorFocus').value),
+  smartReframe:$('editorSmartReframe').checked,
+  transcriptionId,
+  captionStyle:$('editorCaptionStyle').value,
+  thumbnailText:$('editorThumbnailTitle').value.trim(),
+  overlayText:$('editorOverlayText').value.trim(),
+  overlayColor:$('editorOverlayColor').value,
+  brollSourceId:brollSourceId||'',
+  brollSourceStart:Number($('editorBrollSourceStart').value)||0,
+  brollAt:Number($('editorBrollAt').value)||0,
+  brollDuration:Number($('editorBrollDuration').value)||6,
+  voiceoverAssetId:voiceoverAssetId||'',
+  voiceoverAt:Number($('editorVoiceAt').value)||0,
+  voiceoverVolume:Number($('editorVoiceVolume').value)||1
+ };
  try{
-  const job=await api('/api/clip',{sourceId,start,end});let done=false;
+  const job=await api('/api/clip',renderBody);let done=false;
   while(!done){
    await delay(1100);
    const state=await api('/api/clip/'+encodeURIComponent(job.id),undefined,'GET');
@@ -1398,6 +1425,76 @@ function formatTime(seconds){
  const minutes=Math.floor(seconds/60),secs=seconds%60;
  return String(minutes).padStart(2,'0')+':'+String(secs).padStart(2,'0');
 }
+function readEditorStore(key,fallback){
+ try{const data=JSON.parse(localStorage.getItem(key)||'null');return data===null?fallback:data;}catch{return fallback;}
+}
+function applyEditorBrandSettings(){
+ const kit=readEditorStore('vc-brand-kit',{});
+ if(!$('editorOverlayText').dataset.userEdited)$('editorOverlayText').value=kit.defaultOverlay||'';
+ if(!$('editorOverlayColor').dataset.userEdited && /^#[0-9a-f]{6}$/i.test(kit.color||''))$('editorOverlayColor').value=kit.color;
+ if(!$('editorCaptionStyle').dataset.userEdited && kit.captionStyle)$('editorCaptionStyle').value=kit.captionStyle;
+}
+function setEditorTrackEnabled(ids,enabled){
+ ids.forEach(id=>{if($(id))$(id).disabled=!enabled;});
+}
+function refreshEditorTracks(){
+ if(!$('editorBrollSource'))return;
+ const mainSource=$('clipSource').value;
+ const currentBroll=$('editorBrollSource').value;
+ const brollSelect=$('editorBrollSource');
+ brollSelect.innerHTML='';
+ brollSelect.add(new Option('No B-roll overlay',''));
+ sources.filter(source=>!source.audioOnly&&source.id!==mainSource).forEach(source=>brollSelect.add(new Option(source.title||source.filename||'Video source',source.id)));
+ brollSelect.value=Array.from(brollSelect.options).some(option=>option.value===currentBroll)?currentBroll:'';
+ const hasBroll=!!brollSelect.value;
+ setEditorTrackEnabled(['editorBrollSourceStart','editorBrollAt','editorBrollDuration'],hasBroll);
+
+ const currentVoice=$('editorVoiceTrack').value;
+ const voiceSelect=$('editorVoiceTrack');
+ const voiceAssets=readEditorStore('vc-voiceover-assets-v1',[]);
+ voiceSelect.innerHTML='';
+ voiceSelect.add(new Option('No voiceover track',''));
+ voiceAssets.filter(asset=>asset&&asset.id).forEach(asset=>voiceSelect.add(new Option((asset.label||asset.filename||'Generated voiceover')+' · temporary',asset.id)));
+ voiceSelect.value=Array.from(voiceSelect.options).some(option=>option.value===currentVoice)?currentVoice:'';
+ const hasVoice=!!voiceSelect.value;
+ setEditorTrackEnabled(['editorVoiceAt','editorVoiceVolume'],hasVoice);
+
+ const transcriptSelect=$('editorTranscript');
+ const currentTranscript=transcriptSelect.value;
+ const transcripts=readEditorStore('vc-ai-transcripts-v1',{});
+ const saved=mainSource?transcripts[mainSource]:null;
+ transcriptSelect.innerHTML='';
+ transcriptSelect.add(new Option('No timed captions',''));
+ if(saved&&saved.id)transcriptSelect.add(new Option('Word-timed transcript ready',''+saved.id));
+ transcriptSelect.value=Array.from(transcriptSelect.options).some(option=>option.value===currentTranscript)?currentTranscript:(saved&&saved.id?saved.id:'');
+ $('editorTranscriptMeta').textContent=saved&&saved.id?'Timed transcript is available for this source.':'Generate a transcript in AI Studio to add captions.';
+ applyEditorBrandSettings();
+ updateTimeline();
+}
+function updateEditorTrackTimeline(){
+ const video=$('clipPreview'),sourceDuration=Number.isFinite(video.duration)?video.duration:0;
+ const max=sourceDuration||Math.max(Number($('clipEnd').value)||30,30,1);
+ const start=Math.max(0,Number($('clipStart').value)||0);
+ const end=Math.max(start,Number($('clipEnd').value)||0);
+ const clipDuration=Math.max(0,end-start);
+ const update=(id,left,width,enabled)=>{
+  const element=$(id);if(!element)return;
+  element.style.display=enabled?'block':'none';
+  element.style.left=Math.max(0,Math.min(100,left))+'%';
+  element.style.width=Math.max(0,Math.min(100-left,width))+'%';
+ };
+ const broll=$('editorBrollSource').value;
+ const brollAt=Math.max(0,Number($('editorBrollAt').value)||0);
+ const brollDuration=Math.max(0,Number($('editorBrollDuration').value)||0);
+ update('timelineBrollBlock',(start+brollAt)/max*100,brollDuration/max*100,!!broll&&brollDuration>0&&brollAt<clipDuration);
+ const voice=$('editorVoiceTrack').value;
+ const assets=readEditorStore('vc-voiceover-assets-v1',[]);
+ const asset=assets.find(item=>item.id===voice);
+ const voiceAt=Math.max(0,Number($('editorVoiceAt').value)||0);
+ const voiceDuration=Math.min(clipDuration-voiceAt,Number(asset&&asset.durationSeconds)||5);
+ update('timelineVoiceBlock',(start+voiceAt)/max*100,Math.max(0,voiceDuration)/max*100,!!voice&&voiceAt<clipDuration);
+ update('timelineCaptionsBlock',start/max*100,(end-start)/max*100,!!$('editorTranscript').value&&clipDuration>0);
+}
 function updateTimeline(){
  const video=$('clipPreview'),duration=Number.isFinite(video.duration)?video.duration:0,current=Number(video.currentTime)||0;
  const start=Math.max(0,Number($('clipStart').value)||0),end=Math.max(start,Number($('clipEnd').value)||0);
@@ -1413,9 +1510,20 @@ function updateTimeline(){
  $('timelineSelection').style.width=(Math.max(0,Math.min(100,end/max*100)-Math.min(100,start/max*100)))+'%';
  $('timelinePlayhead').style.left=(Math.min(100,current/max*100))+'%';
  $('videoScrubber').value=duration?String(Math.round(current/duration*1000)):'0';
+ updateEditorTrackTimeline();
  if(video.currentSrc)$('videoStage').classList.add('has-video');
 }
-$('clipSource').addEventListener('change',()=>loadSourcePreview($('clipSource').value));
+$('clipSource').addEventListener('change',()=>{refreshEditorTracks();loadSourcePreview($('clipSource').value);});
+['editorBrollSource','editorBrollSourceStart','editorBrollAt','editorBrollDuration','editorVoiceTrack','editorVoiceAt','editorVoiceVolume','editorTranscript','editorCaptionStyle','editorAspectRatio','editorThumbnailTitle','editorOverlayText','editorOverlayColor','editorFocus','editorSmartReframe','editorAudioEnhance'].forEach(id=>{
+ const element=$(id);if(!element)return;
+ element.addEventListener('input',()=>{if(id==='editorFocus')$('editorFocusValue').textContent=element.value+'%';updateTimeline();});
+ element.addEventListener('change',()=>{if(id==='editorFocus')$('editorFocusValue').textContent=element.value+'%';updateTimeline();});
+});
+['editorCaptionStyle','editorOverlayText','editorOverlayColor'].forEach(id=>{
+ const element=$(id);if(element)element.addEventListener('input',()=>{element.dataset.userEdited='true';});
+});
+window.addEventListener('viceclips:brand-updated',()=>{['editorCaptionStyle','editorOverlayText','editorOverlayColor'].forEach(id=>{if($(id))delete $(id).dataset.userEdited;});applyEditorBrandSettings();});
+window.addEventListener('viceclips:audio-assets-updated',refreshEditorTracks);
 $('clipStart').addEventListener('input',updateTimeline);
 $('clipEnd').addEventListener('input',updateTimeline);
 $('clipPreview').addEventListener('loadedmetadata',()=>{
