@@ -1384,6 +1384,24 @@ const MCP_TOOLS = [
     description:'Generate an FCPXML project timeline for a completed clip ID. Source media needs to be relinked in the target editor.',
     inputSchema:{type:'object',properties:{clipId:{type:'string'}},required:['clipId'],additionalProperties:false},
     scope:'timeline:export'
+  },
+  {
+    name:'viceclips_transcribe_source',
+    description:'Start a word-timestamped transcription for an imported source video in this workspace. The owner must have configured Groq and the caller must confirm their rights.',
+    inputSchema:{type:'object',properties:{sourceId:{type:'string'},rightsConfirmed:{type:'boolean'},language:{type:'string'}},required:['sourceId','rightsConfirmed'],additionalProperties:false},
+    scope:'ai:run'
+  },
+  {
+    name:'viceclips_find_ai_highlights',
+    description:'Ask ViceClips AI to find distinct short-form moments from a completed transcript using content type and custom instructions.',
+    inputSchema:{type:'object',properties:{transcriptionId:{type:'string'},contentType:{type:'string'},instructions:{type:'string'},clipCount:{type:'integer',minimum:1,maximum:10},clipSeconds:{type:'integer',minimum:10,maximum:90}},required:['transcriptionId'],additionalProperties:false},
+    scope:'ai:run'
+  },
+  {
+    name:'viceclips_get_ai_highlights',
+    description:'Check the status and selected suggestions for a ViceClips AI highlight analysis job.',
+    inputSchema:{type:'object',properties:{analysisId:{type:'string'}},required:['analysisId'],additionalProperties:false},
+    scope:'ai:run'
   }
 ];
 
@@ -1454,6 +1472,39 @@ async function executeMcpTool(req, name, args) {
       const clip={id,dir,sourceId,start,end,duration,aspectRatio,layout:args.layout==='fit'?'fit':'fill',workspaceId:req.workspaceId,overlayText:'',overlayColor:'#ffffff',audioEnhance:false,focalX:50,smartReframe:args.smartReframe===true,brollSourceId:'',brollSourceStart:0,brollAt:0,brollDuration:0,voiceoverAssetId:'',voiceoverAt:0,voiceoverVolume:1,transcriptionId,captionStyle:String(args.captionStyle||'karaoke'),status:'queued',progress:0,message:onlineWindowsWorkers().length?'Queued for local Windows rendering':'Waiting for the Windows host to reconnect',createdAt:Date.now(),filename:'ViceClips-'+id+'.mp4'};
       clips.set(id,clip);
       return {id,status:clip.status,message:clip.message};
+    }
+    case 'viceclips_transcribe_source': {
+      if(args.rightsConfirmed!==true) throw Object.assign(new Error('Confirm that you own the video or have permission to transcribe and edit it.'),{code:-32602});
+      if(!groqApiKey()) throw Object.assign(new Error('AI transcription is not configured on the ViceClips server.'),{code:-32005});
+      const sourceId=String(args.sourceId||'');
+      const source=getWorkspaceRecord(req,jobs,sourceId);
+      if(!source||source.status!=='completed'||!source.filePath||source.audioOnly) throw Object.assign(new Error('Completed video source not found in this workspace.'),{code:-32602});
+      const language=String(args.language||'').trim().toLowerCase();
+      if(language&&!/^[a-z]{2,3}$/.test(language)) throw Object.assign(new Error('Invalid language code.'),{code:-32602});
+      const existing=[...transcriptionJobs.values()].find(item=>item.sourceId===sourceId&&workspaceMatches(req,item)&&['queued','processing','completed'].includes(item.status)&&Date.now()-item.createdAt<TTL_MS);
+      if(existing) return {id:existing.id,status:existing.status,reused:true};
+      const id=crypto.randomUUID();
+      const task={id,sourceId,language,workspaceId:req.workspaceId,status:'queued',progress:0,message:'Waiting for the Windows host',words:[],transcriptText:'',duration:0,chunkCount:0,nextChunkIndex:0,createdAt:Date.now()};
+      transcriptionJobs.set(id,task);
+      return {id,status:task.status,message:task.message};
+    }
+    case 'viceclips_find_ai_highlights': {
+      if(!groqApiKey()) throw Object.assign(new Error('AI highlights are not configured on the ViceClips server.'),{code:-32005});
+      const transcriptionId=String(args.transcriptionId||'');
+      const transcription=getWorkspaceRecord(req,transcriptionJobs,transcriptionId);
+      if(!transcription||transcription.status!=='completed'||!transcription.words.length) throw Object.assign(new Error('A completed word-timestamped transcript is required.'),{code:-32602});
+      const clipCount=Number(args.clipCount||5),clipSeconds=Number(args.clipSeconds||30);
+      if(!Number.isInteger(clipCount)||clipCount<1||clipCount>10||!Number.isFinite(clipSeconds)||clipSeconds<10||clipSeconds>90) throw Object.assign(new Error('Choose 1–10 clips and a target length between 10 and 90 seconds.'),{code:-32602});
+      const id=crypto.randomUUID();
+      const task={id,transcriptionId,transcription,clipCount,clipSeconds,contentType:String(args.contentType||'general').slice(0,32),instructions:String(args.instructions||'').trim().slice(0,500),workspaceId:req.workspaceId,status:'processing',progress:0,message:'Starting AI analysis',suggestions:[],createdAt:Date.now()};
+      aiHighlightJobs.set(id,task);
+      setImmediate(()=>runAiHighlightAnalysis(task));
+      return {id,status:task.status,message:'AI analysis started.'};
+    }
+    case 'viceclips_get_ai_highlights': {
+      const analysis=getWorkspaceRecord(req,aiHighlightJobs,String(args.analysisId||''));
+      if(!analysis) throw Object.assign(new Error('AI highlight analysis not found in this workspace.'),{code:-32004});
+      return {id:analysis.id,status:analysis.status,progress:analysis.progress||0,message:analysis.message||'',error:analysis.error||null,suggestions:analysis.suggestions||[]};
     }
     case 'viceclips_export_editing_timeline': {
       const clip=getWorkspaceRecord(req,clips,String(args.clipId||''));
