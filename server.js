@@ -1044,7 +1044,7 @@ app.get('/api/team', privateApi, async (req, res) => {
         [req.workspaceId]
       ),
       pool.query(
-        'SELECT u.id, u.email, u.display_name, m.role, m.joined_at FROM vc_workspace_members m JOIN vc_users u ON u.id = m.user_id WHERE m.workspace_id = $1 ORDER BY CASE WHEN m.role = \\'owner\\' THEN 0 WHEN m.role = \\'admin\\' THEN 1 ELSE 2 END, lower(u.email)',
+        "SELECT u.id, u.email, u.display_name, m.role, m.joined_at FROM vc_workspace_members m JOIN vc_users u ON u.id = m.user_id WHERE m.workspace_id = $1 ORDER BY CASE WHEN m.role = 'owner' THEN 0 WHEN m.role = 'admin' THEN 1 ELSE 2 END, lower(u.email)",
         [req.workspaceId]
       ),
       pool.query(
@@ -1196,7 +1196,7 @@ app.delete('/api/team/members/:userId', privateApi, async (req, res) => {
     if (!target.rows.length) return res.status(404).json({ error: 'Workspace member not found.' });
     if (target.rows[0].role === 'owner') {
       if (req.workspaceRole !== 'owner') return res.status(403).json({ error: 'Only the workspace owner can remove another owner.' });
-      const owners = await pool.query('SELECT count(*)::int AS count FROM vc_workspace_members WHERE workspace_id = $1 AND role = \\'owner\\'', [req.workspaceId]);
+      const owners = await pool.query("SELECT count(*)::int AS count FROM vc_workspace_members WHERE workspace_id = $1 AND role = 'owner'", [req.workspaceId]);
       if (owners.rows[0].count <= 1) return res.status(409).json({ error: 'A workspace must always have at least one owner.' });
     }
     if (targetId === req.userId && target.rows[0].role === 'owner') {
