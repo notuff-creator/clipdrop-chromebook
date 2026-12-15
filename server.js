@@ -13,6 +13,7 @@ const { pipeline } = require('stream/promises');
 const { Transform } = require('stream');
 const { QUALITY, buildYtDlpArgs, cleanError, createProgressParser, readFinalPath } = require('./grab-downloader');
 const { buildSceneSuggestions } = require('./highlight-engine');
+const { normalizeTranscriptWords, buildTimedTranscript, validateAiSuggestions, buildAssCaptions } = require('./transcription-engine');
 
 const app = express();
 const PORT = Number(process.env.PORT) || 10000;
@@ -20,6 +21,8 @@ const ROOT = path.join(os.tmpdir(), 'viceclips-jobs');
 const jobs = new Map();
 const clips = new Map();
 const highlightJobs = new Map();
+const transcriptionJobs = new Map();
+const aiHighlightJobs = new Map();
 const downloadTickets = new Map();
 const windowsWorkers = new Map();
 const workerPairCodes = new Map();
@@ -573,6 +576,7 @@ app.get('/api/worker/next', windowsWorkerApi, (req, res) => {
   };
   recoverExpired(jobs);
   recoverExpired(highlightJobs);
+  recoverExpired(transcriptionJobs);
   recoverExpired(clips);
 
   const download = [...jobs.values()].find(item =>
@@ -611,6 +615,24 @@ app.get('/api/worker/next', windowsWorkerApi, (req, res) => {
     } });
   }
 
+  const transcription = [...transcriptionJobs.values()].find(item =>
+    item.status === 'queued' && (!item.assignedWorkerId || item.assignedWorkerId === req.worker.id)
+  );
+  if (transcription) {
+    transcription.status = 'processing';
+    transcription.assignedWorkerId = req.worker.id;
+    transcription.leaseAt = now;
+    transcription.progress = 3;
+    transcription.message = 'Preparing audio for timestamped transcription';
+    const source = jobs.get(transcription.sourceId);
+    return res.json({ job: {
+      jobType: 'transcription',
+      id: transcription.id,
+      sourceId: transcription.sourceId,
+      sourceFilename: source?.filename || 'source.mp4'
+    } });
+  }
+
   const clip = [...clips.values()].find(item =>
     item.status === 'queued' && (!item.assignedWorkerId || item.assignedWorkerId === req.worker.id)
   );
@@ -632,7 +654,9 @@ app.get('/api/worker/next', windowsWorkerApi, (req, res) => {
       layout: clip.layout,
       overlayText: clip.overlayText,
       overlayColor: clip.overlayColor,
-      audioEnhance: clip.audioEnhance
+      audioEnhance: clip.audioEnhance,
+      transcriptionId: clip.transcriptionId || '',
+      captionStyle: clip.captionStyle || 'karaoke'
     } });
   }
 
@@ -701,6 +725,147 @@ app.post('/api/worker/highlights/:id/fail', windowsWorkerApi, (req, res) => {
   task.finishedAt = Date.now();
   task.leaseAt = Date.now();
   res.json({ ok: true });
+});
+
+
+app.get('/api/worker/transcriptions/:id/source', windowsWorkerApi, (req, res) => {
+  const task = transcriptionJobs.get(req.params.id);
+  const source = task && jobs.get(task.sourceId);
+  if (!task || task.status !== 'processing' || task.assignedWorkerId !== req.worker.id ||
+      !source || source.status !== 'completed' || !source.filePath) {
+    return res.status(404).json({ error: 'The source for this transcription is no longer available.' });
+  }
+  sendInlineMedia(res, source.filePath);
+});
+
+app.post('/api/worker/transcriptions/:id/progress', windowsWorkerApi, (req, res) => {
+  const task = transcriptionJobs.get(req.params.id);
+  if (!task || task.status !== 'processing' || task.assignedWorkerId !== req.worker.id) {
+    return res.status(404).json({ error: 'That transcription is no longer assigned to this Windows host.' });
+  }
+  const duration = Number(req.body.duration);
+  const chunkCount = Number(req.body.chunkCount);
+  if (Number.isFinite(duration) && duration > 0) task.duration = duration;
+  if (Number.isInteger(chunkCount) && chunkCount > 0 && chunkCount <= 360) task.chunkCount = chunkCount;
+  task.message = String(req.body.message || 'Extracting speech audio').slice(0, 180);
+  task.leaseAt = Date.now();
+  res.json({ ok: true });
+});
+
+app.post('/api/worker/transcriptions/:id/chunks', windowsWorkerApi, async (req, res) => {
+  const task = transcriptionJobs.get(req.params.id);
+  if (!task || task.status !== 'processing' || task.assignedWorkerId !== req.worker.id) {
+    return res.status(404).json({ error: 'That transcription is no longer assigned to this Windows host.' });
+  }
+  const apiKey = groqApiKey();
+  if (!apiKey) return res.status(503).json({ error: 'VICECLIPS_GROQ_API_KEY is not configured on the hosting service.' });
+  const index = Number(req.get('X-ViceClips-Chunk-Index'));
+  const offsetSeconds = Number(req.get('X-ViceClips-Chunk-Offset-Seconds'));
+  if (!Number.isInteger(index) || index !== task.nextChunkIndex || index < 0 || index >= 360) {
+    return res.status(409).json({ error: 'Transcription audio chunks arrived out of order. Retry the transcription.' });
+  }
+  if (!Number.isFinite(offsetSeconds) || offsetSeconds < 0 || offsetSeconds > 24 * 60 * 60) {
+    return res.status(400).json({ error: 'The audio chunk timestamp is invalid.' });
+  }
+  const maxBytes = 22 * 1024 * 1024;
+  const parts = [];
+  let received = 0;
+  try {
+    for await (const part of req) {
+      received += part.length;
+      if (received > maxBytes) throw new Error('An audio chunk exceeded 22 MB. Retry with shorter audio chunks.');
+      parts.push(part);
+    }
+    if (received < 128) throw new Error('The audio chunk is empty or invalid.');
+    const form = new FormData();
+    form.append('file', new Blob([Buffer.concat(parts)], { type: 'audio/flac' }), 'viceclips-audio-' + index + '.flac');
+    form.append('model', 'whisper-large-v3-turbo');
+    form.append('response_format', 'verbose_json');
+    form.append('timestamp_granularities[]', 'word');
+    form.append('timestamp_granularities[]', 'segment');
+    form.append('temperature', '0');
+    if (task.language) form.append('language', task.language);
+    const response = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + apiKey },
+      body: form,
+      signal: AbortSignal.timeout(180000)
+    });
+    const raw = await response.text();
+    let data;
+    try { data = JSON.parse(raw); } catch { throw new Error('The speech service returned an invalid response.'); }
+    if (!response.ok) {
+      const message = data && data.error && data.error.message;
+      throw new Error(message || 'Speech transcription failed (' + response.status + ').');
+    }
+    const normalized = normalizeTranscriptWords(data, offsetSeconds);
+    if (!normalized.length && String(data.text || '').trim()) {
+      throw new Error('The speech service returned text without word timestamps. Please retry the transcription.');
+    }
+    task.words.push(...normalized);
+    if (String(data.text || '').trim()) task.transcriptText += (task.transcriptText ? ' ' : '') + String(data.text).trim();
+    task.nextChunkIndex += 1;
+    task.progress = task.chunkCount
+      ? Math.min(92, 8 + Math.round(task.nextChunkIndex / task.chunkCount * 82))
+      : Math.min(92, task.progress + 8);
+    task.message = 'Transcribed audio chunk ' + task.nextChunkIndex + (task.chunkCount ? ' of ' + task.chunkCount : '');
+    task.leaseAt = Date.now();
+    res.json({ ok: true, chunkIndex: index, words: normalized.length, progress: task.progress });
+  } catch (error) {
+    task.status = 'failed';
+    task.error = String(error && error.message || 'The speech chunk could not be transcribed.').slice(0, 360);
+    task.message = task.error;
+    task.finishedAt = Date.now();
+    res.status(400).json({ error: task.error });
+  }
+});
+
+app.post('/api/worker/transcriptions/:id/complete', windowsWorkerApi, (req, res) => {
+  const task = transcriptionJobs.get(req.params.id);
+  if (!task || task.status !== 'processing' || task.assignedWorkerId !== req.worker.id) {
+    return res.status(404).json({ error: 'That transcription is no longer assigned to this Windows host.' });
+  }
+  if (!task.words.length) {
+    task.status = 'failed';
+    task.error = 'No speech words were detected in this source.';
+    task.message = task.error;
+    task.finishedAt = Date.now();
+    return res.status(422).json({ error: task.error });
+  }
+  task.words.sort((a, b) => a.start - b.start);
+  task.status = 'completed';
+  task.progress = 100;
+  task.message = 'Transcript and word timestamps are ready.';
+  task.finishedAt = Date.now();
+  task.leaseAt = Date.now();
+  res.json({ ok: true, words: task.words.length });
+});
+
+app.post('/api/worker/transcriptions/:id/fail', windowsWorkerApi, (req, res) => {
+  const task = transcriptionJobs.get(req.params.id);
+  if (!task || task.status !== 'processing' || task.assignedWorkerId !== req.worker.id) {
+    return res.status(404).json({ error: 'That transcription is no longer assigned to this Windows host.' });
+  }
+  task.status = 'failed';
+  task.error = String(req.body.error || 'The Windows host could not transcribe this source.').slice(0, 360);
+  task.message = task.error;
+  task.finishedAt = Date.now();
+  res.json({ ok: true });
+});
+
+app.get('/api/worker/clips/:id/captions', windowsWorkerApi, (req, res) => {
+  const clip = clips.get(req.params.id);
+  const transcript = clip && clip.transcriptionId ? transcriptionJobs.get(clip.transcriptionId) : null;
+  if (!clip || clip.status !== 'processing' || clip.assignedWorkerId !== req.worker.id ||
+      !transcript || transcript.status !== 'completed' || transcript.sourceId !== clip.sourceId) {
+    return res.status(404).json({ error: 'A completed matching transcript is required to render captions.' });
+  }
+  res.setHeader('Cache-Control', 'no-store');
+  res.type('text/plain; charset=utf-8').send(buildAssCaptions(transcript.words, {
+    clipStart: clip.start,
+    clipEnd: clip.end,
+    style: clip.captionStyle
+  }));
 });
 
 app.get('/api/worker/clips/:id/source', windowsWorkerApi, (req, res) => {
@@ -1141,6 +1306,163 @@ app.get('/api/highlights/:id', privateApi, (req, res) => {
   });
 });
 
+
+
+function groqApiKey() {
+  return String(process.env.VICECLIPS_GROQ_API_KEY || process.env.GROQ_API_KEY || '').trim();
+}
+
+async function runAiHighlightAnalysis(task) {
+  const apiKey = groqApiKey();
+  if (!apiKey) {
+    task.status = 'failed';
+    task.error = 'AI features are not configured yet. The owner must add VICECLIPS_GROQ_API_KEY to the hosting environment.';
+    task.finishedAt = Date.now();
+    return;
+  }
+  try {
+    task.progress = 10;
+    task.message = 'Preparing timestamped transcript for AI review';
+    const segments = buildTimedTranscript(task.transcription.words, 14);
+    const transcript = segments.map(item =>
+      '[' + item.start.toFixed(1) + '-' + item.end.toFixed(1) + '] ' + item.text
+    ).join('\n');
+    const prompt = {
+      content_type: task.contentType,
+      instructions: task.instructions || 'Find the most compelling moments for short-form social video.',
+      video_duration_seconds: task.transcription.duration,
+      requested_clip_count: task.clipCount,
+      preferred_clip_seconds: task.clipSeconds,
+      transcript
+    };
+    task.progress = 25;
+    task.message = 'AI is evaluating hooks, context, reactions and payoffs';
+    const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'openai/gpt-oss-20b',
+        temperature: 0.2,
+        max_completion_tokens: 3500,
+        response_format: { type: 'json_object' },
+        messages: [
+          {
+            role: 'system',
+            content: 'You are ViceClips, an expert short-form video editor. Analyze only the supplied timestamped transcript. Pick moments with a clear hook, interesting idea, humor, surprise, emotion, useful insight, strong reaction, setup and payoff. Preserve enough context; do not invent events or timestamps. Return JSON only with a suggestions array. Each item must contain start_seconds, end_seconds, score (0-100), title, reason and category. Use timestamps that cover the exact evidence in the transcript. Each clip must be 10 to 90 seconds and must fit inside the source duration. Prefer distinct non-overlapping moments.'
+          },
+          { role: 'user', content: JSON.stringify(prompt) }
+        ]
+      }),
+      signal: AbortSignal.timeout(120000)
+    });
+    const raw = await response.text();
+    let data;
+    try { data = JSON.parse(raw); } catch { throw new Error('The AI provider returned an invalid response.'); }
+    if (!response.ok) {
+      const message = data && data.error && data.error.message;
+      throw new Error(message || 'The AI highlight model request failed (' + response.status + ').');
+    }
+    const answer = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+    let parsed;
+    try { parsed = typeof answer === 'string' ? JSON.parse(answer) : answer; }
+    catch { throw new Error('The AI highlight model did not return valid JSON.'); }
+    task.suggestions = validateAiSuggestions(parsed, task.transcription.duration, task.clipCount, task.clipSeconds);
+    task.progress = 100;
+    task.status = 'completed';
+    task.message = task.suggestions.length
+      ? 'AI found ' + task.suggestions.length + ' moments. Review each one before exporting.'
+      : 'The transcript was analyzed, but no suitable moments were returned. Try different instructions.';
+    task.finishedAt = Date.now();
+  } catch (error) {
+    task.status = 'failed';
+    task.error = String(error && error.message || 'AI highlight analysis failed.').slice(0, 360);
+    task.message = task.error;
+    task.finishedAt = Date.now();
+  }
+}
+
+app.get('/api/ai/status', privateApi, (_req, res) => {
+  res.json({ groqConfigured: !!groqApiKey(), transcription: !!groqApiKey(), semanticHighlights: !!groqApiKey() });
+});
+
+app.post('/api/transcriptions', privateApi, async (req, res) => {
+  try {
+    if (req.body.rightsConfirmed !== true) throw new Error('Confirm that you have the rights to transcribe and edit this video.');
+    if (!groqApiKey()) return res.status(503).json({ error: 'AI speech is not configured. The owner must add VICECLIPS_GROQ_API_KEY to the hosting environment.' });
+    const sourceId = String(req.body.sourceId || '');
+    const source = jobs.get(sourceId);
+    if (!source || source.status !== 'completed' || !source.filePath || source.audioOnly) {
+      throw new Error('Choose a completed video source first.');
+    }
+    const language = String(req.body.language || '').trim().toLowerCase();
+    if (language && !/^[a-z]{2,3}$/.test(language)) throw new Error('Choose a valid language code.');
+    const existing = [...transcriptionJobs.values()].find(item =>
+      item.sourceId === sourceId && ['queued', 'processing', 'completed'].includes(item.status) && Date.now() - item.createdAt < TTL_MS
+    );
+    if (existing && existing.status !== 'failed') {
+      return res.status(200).json({ id: existing.id, status: existing.status, reused: true });
+    }
+    const id = crypto.randomUUID();
+    const task = {
+      id, sourceId, language, status: 'queued', progress: 0, message: 'Waiting for your Windows host',
+      words: [], transcriptText: '', duration: 0, chunkCount: 0, nextChunkIndex: 0,
+      createdAt: Date.now()
+    };
+    transcriptionJobs.set(id, task);
+    res.status(202).json({ id, status: task.status, message: task.message });
+  } catch (error) {
+    apiError(res, error, 400);
+  }
+});
+
+app.get('/api/transcriptions/:id', privateApi, (req, res) => {
+  const task = transcriptionJobs.get(req.params.id);
+  if (!task) return res.status(404).json({ error: 'Transcription not found or expired.' });
+  res.json({
+    id: task.id, sourceId: task.sourceId, status: task.status,
+    progress: task.progress || 0, message: task.message || '', error: task.error || null,
+    duration: task.duration || 0, transcriptText: task.transcriptText || '',
+    words: task.words || [], chunkCount: task.chunkCount || 0
+  });
+});
+
+app.post('/api/ai-highlights', privateApi, async (req, res) => {
+  try {
+    if (!groqApiKey()) return res.status(503).json({ error: 'AI highlights are not configured. The owner must add VICECLIPS_GROQ_API_KEY to the hosting environment.' });
+    const transcriptionId = String(req.body.transcriptionId || '');
+    const transcription = transcriptionJobs.get(transcriptionId);
+    if (!transcription || transcription.status !== 'completed' || !transcription.words.length) {
+      throw new Error('Generate a transcript for this video before asking AI to find highlights.');
+    }
+    const clipCount = Number(req.body.clipCount || 5);
+    const clipSeconds = Number(req.body.clipSeconds || 30);
+    if (!Number.isInteger(clipCount) || clipCount < 1 || clipCount > 10) throw new Error('Choose between 1 and 10 highlights.');
+    if (!Number.isFinite(clipSeconds) || clipSeconds < 10 || clipSeconds > 90) throw new Error('Choose a clip length between 10 and 90 seconds.');
+    const contentType = String(req.body.contentType || 'general').slice(0, 32);
+    const instructions = String(req.body.instructions || '').trim().slice(0, 500);
+    const id = crypto.randomUUID();
+    const task = {
+      id, transcriptionId, transcription, clipCount, clipSeconds, contentType, instructions,
+      status: 'processing', progress: 0, message: 'Starting AI analysis', suggestions: [], createdAt: Date.now()
+    };
+    aiHighlightJobs.set(id, task);
+    res.status(202).json({ id, status: task.status });
+    setImmediate(() => runAiHighlightAnalysis(task));
+  } catch (error) {
+    apiError(res, error, 400);
+  }
+});
+
+app.get('/api/ai-highlights/:id', privateApi, (req, res) => {
+  const task = aiHighlightJobs.get(req.params.id);
+  if (!task) return res.status(404).json({ error: 'AI highlight analysis not found or expired.' });
+  res.json({
+    id: task.id, transcriptionId: task.transcriptionId, status: task.status,
+    progress: task.progress || 0, message: task.message || '', error: task.error || null,
+    suggestions: task.suggestions || []
+  });
+});
+
 app.post('/api/clip', privateApi, async (req, res) => {
   try {
     const sourceId = String(req.body.sourceId || '');
@@ -1162,12 +1484,21 @@ app.post('/api/clip', privateApi, async (req, res) => {
     const overlayColor = String(req.body.overlayColor || '#ffffff');
     if (!/^#[0-9a-f]{6}$/i.test(overlayColor)) throw new Error('Choose a valid overlay colour.');
     const audioEnhance = req.body.audioEnhance === true;
+    const transcriptionId = String(req.body.transcriptionId || '');
+    const captionStyle = String(req.body.captionStyle || 'karaoke').toLowerCase();
+    if (!['karaoke', 'bold', 'clean'].includes(captionStyle)) throw new Error('Choose a supported caption style.');
+    if (transcriptionId) {
+      const transcript = transcriptionJobs.get(transcriptionId);
+      if (!transcript || transcript.status !== 'completed' || transcript.sourceId !== sourceId || !transcript.words.length) {
+        throw new Error('Choose a completed transcript for this exact source video.');
+      }
+    }
     const id = crypto.randomUUID();
     const dir = path.join(ROOT, 'clip-' + id);
     await fsp.mkdir(dir, { recursive: true });
     const clip = {
       id, dir, sourceId, start, end, duration, aspectRatio, layout,
-      overlayText, overlayColor, audioEnhance,
+      overlayText, overlayColor, audioEnhance, transcriptionId, captionStyle,
       status: 'queued', progress: 0,
       message: onlineWindowsWorkers().length
         ? 'Queued for local Windows rendering'
@@ -1184,7 +1515,7 @@ app.post('/api/clip', privateApi, async (req, res) => {
 app.get('/api/clip/:id',privateApi,(req,res) => {
   const c = clips.get(req.params.id);
   if (!c) return res.status(404).json({error:'Clip job not found or expired.'});
-  res.json({id:c.id,status:c.status,progress:c.progress,message:c.message,error:c.error || null,filename:c.filename,aspectRatio:c.aspectRatio || '9:16'});
+  res.json({id:c.id,status:c.status,progress:c.progress,message:c.message,error:c.error || null,filename:c.filename,aspectRatio:c.aspectRatio || '9:16',captionsEnabled:!!c.transcriptionId});
 });
 app.post('/api/clip/:id/file-ticket',privateApi,(req,res) => {
   const c = clips.get(req.params.id);
@@ -1229,6 +1560,8 @@ if (require.main === module) {
 app.locals.jobs = jobs;
 app.locals.clips = clips;
 app.locals.highlightJobs = highlightJobs;
+app.locals.transcriptionJobs = transcriptionJobs;
+app.locals.aiHighlightJobs = aiHighlightJobs;
 app.locals.downloadTickets = downloadTickets;
 app.locals.windowsWorkers = windowsWorkers;
 app.locals.workerPairCodes = workerPairCodes;
