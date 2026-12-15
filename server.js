@@ -1533,15 +1533,25 @@ app.post('/mcp', apiKeyAuth, async (req, res) => {
     if(origin==='null') return res.status(403).json(mcpRpcError(null,-32000,'Opaque origins are not allowed.'));
     if(!allowed.has(origin) && origin!==sameOrigin) return res.status(403).json(mcpRpcError(null,-32000,'Origin is not allowed for the ViceClips MCP endpoint.'));
   }
-  const protocol=String(req.get('MCP-Protocol-Version')||'');
-  if(protocol!==MCP_PROTOCOL_VERSION) return res.status(400).json(mcpRpcError(req.body&&req.body.id||null,-32600,'Unsupported or missing MCP-Protocol-Version. Supported version: '+MCP_PROTOCOL_VERSION+'.'));
   const request=req.body||{};
   if(request.jsonrpc!=='2.0'||typeof request.method!=='string') return res.status(400).json(mcpRpcError(request.id,-32600,'Invalid JSON-RPC request.'));
+  if(!Object.prototype.hasOwnProperty.call(request,'id')) {
+    // The current Streamable HTTP transport returns 202 for accepted notifications.
+    return res.status(202).end();
+  }
+  const contentType=String(req.get('Content-Type')||'').toLowerCase().split(';')[0].trim();
+  const accept=String(req.get('Accept')||'');
+  if(contentType!=='application/json' || !accept.includes('application/json') || !accept.includes('text/event-stream')) {
+    return res.status(400).json(mcpRpcError(request.id,-32600,'MCP requests need Content-Type: application/json and Accept: application/json, text/event-stream.'));
+  }
+  const protocol=String(req.get('MCP-Protocol-Version')||'');
+  if(protocol!==MCP_PROTOCOL_VERSION) return res.status(400).json(mcpRpcError(request.id,-32600,'Unsupported or missing MCP-Protocol-Version. Supported version: '+MCP_PROTOCOL_VERSION+'.'));
+  const paramsMeta=request.params&&request.params._meta&&request.params._meta['io.modelcontextprotocol/protocolVersion'];
+  if(paramsMeta!==protocol) return res.status(400).json(mcpRpcError(request.id,-32600,'MCP-Protocol-Version must match params._meta.io.modelcontextprotocol/protocolVersion.'));
   if(String(req.get('Mcp-Method')||'')!==request.method) return res.status(400).json(mcpRpcError(request.id,-32600,'Mcp-Method header must match the JSON-RPC method.'));
   if(request.method==='tools/call' && String(req.get('Mcp-Name')||'')!==String(request.params&&request.params.name||'')) {
     return res.status(400).json(mcpRpcError(request.id,-32600,'Mcp-Name header must match params.name.'));
   }
-  if(!Object.prototype.hasOwnProperty.call(request,'id')) return res.status(202).end();
   try {
     let result;
     switch(request.method){
