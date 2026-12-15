@@ -68,12 +68,14 @@
       '</section>'+
       '<section class="vc-panel vc-ai-caption-studio"><div class="vc-ai-cardhead"><div><h2>3. Caption and export</h2><p>Render a selected highlight with word-timed, animated karaoke captions on your Windows PC.</p></div><span class="vc-ai-step">03</span></div>'+
         '<div class="vc-ai-settings vc-ai-render-settings">'+
-          '<div class="vc-field"><label for="vcAiCaptionStyle">CAPTION STYLE</label><select id="vcAiCaptionStyle"><option value="karaoke">Karaoke · highlighted words</option><option value="bold">Bold creator</option><option value="clean">Clean subtitles</option></select></div>'+
+          '<div class="vc-field"><label for="vcAiCaptionStyle">CAPTION STYLE</label><select id="vcAiCaptionStyle"><option value="karaoke">Karaoke · highlighted words</option><option value="gaming">Gaming Impact</option><option value="podcast">Podcast Minimal</option><option value="neon">Neon Stream</option><option value="bold">Bold creator</option><option value="clean">Clean subtitles</option></select></div>'+
           '<div class="vc-field"><label for="vcAiRenderRatio">OUTPUT FORMAT</label><select id="vcAiRenderRatio"><option value="9:16">Vertical · 9:16</option><option value="1:1">Square · 1:1</option><option value="16:9">Widescreen · 16:9</option></select></div>'+
           '<div class="vc-field"><label for="vcAiStart">START TIME (SECONDS)</label><input id="vcAiStart" type="number" min="0" step="0.1" placeholder="0"></div>'+
           '<div class="vc-field"><label for="vcAiEnd">END TIME (SECONDS)</label><input id="vcAiEnd" type="number" min="1" step="0.1" placeholder="30"></div>'+
           '<div class="vc-field vc-ai-focus-field"><label for="vcAiFocus">MANUAL HORIZONTAL FOCUS <output id="vcAiFocusValue">50%</output></label><input id="vcAiFocus" type="range" min="0" max="100" step="1" value="50"></div>'+
           '<div class="vc-field vc-ai-thumbnail-field"><label for="vcAiThumbnailTitle">THUMBNAIL TITLE</label><input id="vcAiThumbnailTitle" maxlength="80" placeholder="Add a short title to your cover image"></div>'+
+          '<div class="vc-field vc-ai-brand-overlay"><label for="vcAiOverlayText">BRAND OVERLAY TEXT</label><input id="vcAiOverlayText" maxlength="100" placeholder="Optional channel tag"></div>'+
+          '<div class="vc-field vc-ai-brand-color"><label for="vcAiOverlayColor">OVERLAY COLOUR</label><input id="vcAiOverlayColor" type="color" value="#ffffff"></div>'+
         '</div>'+
         '<label class="vc-check vc-ai-reframe-toggle"><input id="vcAiSmartReframe" type="checkbox"><span><b>AI Reframe · follow the main subject</b><small>Analyzes three sampled frames and smoothly adjusts the crop. Uses vision AI; manual focus remains the fallback.</small></span></label>'+
         '<label class="vc-check vc-ai-enhance-toggle"><input id="vcAiEnhanceSpeech" type="checkbox" checked><span><b>Enhance speech · reduce noise and normalize loudness</b><small>Applies speech-oriented filtering on your Windows PC before export.</small></span></label>'+
@@ -106,13 +108,25 @@
     $('vcAiDownloadTranscript').addEventListener('click',downloadTranscript);
     $('vcAiRender').addEventListener('click',renderSelected);
     $('vcAiFocus').addEventListener('input',()=>{$('vcAiFocusValue').textContent=$('vcAiFocus').value+'%';});
+    ['vcAiCaptionStyle','vcAiOverlayText','vcAiOverlayColor'].forEach(id=>$(id).addEventListener('input',()=>{$(id).dataset.userEdited='true';}));
+    window.addEventListener('viceclips:brand-updated',()=>{['vcAiCaptionStyle','vcAiOverlayText','vcAiOverlayColor'].forEach(id=>delete $(id).dataset.userEdited);applyBrandSettings(true);});
     $('vcAiVoiceLanguage').addEventListener('change',syncVoiceOptions);
     $('vcAiUseTranscript').addEventListener('click',useTranscriptExcerpt);
     $('vcAiGenerateVoice').addEventListener('click',generateVoiceover);
     $('vcAiVoiceTrack').addEventListener('change',()=>{ if(!$('vcAiVoiceTrack').value) $('vcAiVoiceAt').value='0'; });
   }
 
+  function applyBrandSettings(force = false) {
+    let kit = {};
+    try { kit = JSON.parse(localStorage.getItem('vc-brand-kit') || '{}') || {}; } catch {}
+    if (!kit || !Object.keys(kit).length) return;
+    if (kit.captionStyle && (force || !$('vcAiCaptionStyle').dataset.userEdited)) $('vcAiCaptionStyle').value = kit.captionStyle;
+    if (kit.defaultOverlay !== undefined && (force || !$('vcAiOverlayText').dataset.userEdited)) $('vcAiOverlayText').value = kit.defaultOverlay;
+    if (kit.color && /^#[0-9a-f]{6}$/i.test(kit.color) && (force || !$('vcAiOverlayColor').dataset.userEdited)) $('vcAiOverlayColor').value = kit.color;
+  }
+
   function openPage() {
+    applyBrandSettings(false);
     document.querySelectorAll('.view').forEach(x=>x.classList.remove('active'));
     document.querySelectorAll('.vc-extra-view').forEach(x=>x.classList.remove('active'));
     document.querySelectorAll('.nav [data-view],.nav [data-extra-view],.nav [data-ai-view]').forEach(x=>x.classList.remove('active'));
@@ -306,7 +320,7 @@
     try {
       const response=await api('/api/clip','POST',{
         sourceId,start,end,aspectRatio:$('vcAiRenderRatio').value,layout:'fill',
-        audioEnhance:$('vcAiEnhanceSpeech').checked,focalX:Number($('vcAiFocus').value),smartReframe:$('vcAiSmartReframe').checked,thumbnailText:$('vcAiThumbnailTitle').value.trim(),
+        audioEnhance:$('vcAiEnhanceSpeech').checked,focalX:Number($('vcAiFocus').value),smartReframe:$('vcAiSmartReframe').checked,thumbnailText:$('vcAiThumbnailTitle').value.trim(),overlayText:$('vcAiOverlayText').value.trim(),overlayColor:$('vcAiOverlayColor').value,
         brollSourceId:$('vcAiBrollSource').value||'',brollSourceStart:Number($('vcAiBrollSourceStart').value)||0,
         brollAt:Number($('vcAiBrollAt').value)||0,brollDuration:Number($('vcAiBrollDuration').value)||6,
         voiceoverAssetId:$('vcAiVoiceTrack').value||'',voiceoverAt:Number($('vcAiVoiceAt').value)||0,voiceoverVolume:Number($('vcAiVoiceVolume').value)||1,
