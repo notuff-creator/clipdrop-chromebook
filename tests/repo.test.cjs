@@ -875,3 +875,33 @@ test('persistent Social Scheduler is restricted to a signed-in personal workspac
   assert.equal(create.status,403);
   assert.match((await list.json()).error,/personal workspace/);
 });
+
+
+test('AI Video Dubbing endpoint reports a clear configuration error without Groq', async () => {
+  const previousGroq = process.env.VICECLIPS_GROQ_API_KEY;
+  const previousGeneric = process.env.GROQ_API_KEY;
+  delete process.env.VICECLIPS_GROQ_API_KEY;
+  delete process.env.GROQ_API_KEY;
+  try {
+    const response = await call('/api/dubbing', {
+      method:'POST',
+      headers:auth({'Content-Type':'application/json'}),
+      body:JSON.stringify({transcriptionId:'missing-transcript',start:0,end:20,language:'en',voice:'hannah'})
+    });
+    assert.equal(response.status,503);
+    assert.match((await response.json()).error,/AI dubbing is not configured/);
+  } finally {
+    if (previousGroq === undefined) delete process.env.VICECLIPS_GROQ_API_KEY;
+    else process.env.VICECLIPS_GROQ_API_KEY = previousGroq;
+    if (previousGeneric === undefined) delete process.env.GROQ_API_KEY;
+    else process.env.GROQ_API_KEY = previousGeneric;
+  }
+});
+
+test('AI Studio exposes timed video dubbing and browser WAV assembly', async () => {
+  const script = await (await call('/viceclips-ai.js')).text();
+  assert.match(script,/vcAiGenerateDub/);
+  assert.match(script,/assembleDubbedTrack/);
+  assert.match(script,/OfflineAudioContext/);
+  assert.match(script,/\/api\/dubbing/);
+});
