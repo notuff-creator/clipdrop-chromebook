@@ -714,3 +714,45 @@ test('billing page assets are included in the Clip Vault app shell', async () =>
   assert.match(script,/\/api\/billing\/portal/);
   assert.match(style,/vc-billing-grid/);
 });
+
+
+test('Windows worker thumbnail upload produces a secure workspace-scoped JPEG download', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(),'viceclips-thumbnail-test-'));
+  const clipId = 'thumbnail-test-' + crypto.randomUUID();
+  app.locals.clips.set(clipId,{
+    id:clipId,dir,status:'completed',progress:100,assignedWorkerId:'central-windows-host',
+    workspaceId:'legacy-shared',filename:'ViceClips-thumbnail-test.mp4',createdAt:Date.now()
+  });
+  try {
+    const jpeg = Buffer.from([0xff,0xd8,0xff,0xe0,0x00,0x10,0x4a,0x46,0x49,0x46,0x00,0x01,...Array(160).fill(0)]);
+    const upload = await call('/api/worker/clips/'+clipId+'/thumbnail',{
+      method:'PUT',
+      headers:{Authorization:'Bearer '+WINDOWS_WORKER_TOKEN,'Content-Type':'image/jpeg','Content-Length':String(jpeg.length)},
+      body:jpeg
+    });
+    assert.equal(upload.status,200);
+    assert.equal(app.locals.clips.get(clipId).thumbnailBytes,jpeg.length);
+
+    const ticketResponse = await call('/api/clip/'+clipId+'/thumbnail-ticket',{headers:auth()});
+    assert.equal(ticketResponse.status,200);
+    const ticket = await ticketResponse.json();
+    assert.match(ticket.url,/\\/thumbnail\\?ticket=/);
+    const imageResponse = await call(ticket.url);
+    assert.equal(imageResponse.status,200);
+    assert.match(imageResponse.headers.get('content-type') || '',/image\\/jpeg/);
+    assert.equal((await imageResponse.arrayBuffer()).byteLength,jpeg.length);
+  } finally {
+    app.locals.clips.delete(clipId);
+    await fs.promises.rm(dir,{recursive:true,force:true});
+  }
+});
+
+test('AI Studio exposes thumbnail title and branded caption choices', async () => {
+  const response = await call('/viceclips-ai.js');
+  const script = await response.text();
+  assert.equal(response.status,200);
+  assert.match(script,/vcAiThumbnailTitle/);
+  assert.match(script,/vcAiEnhanceSpeech/);
+  assert.match(script,/Gaming Impact/);
+  assert.match(script,/Download thumbnail/);
+});
