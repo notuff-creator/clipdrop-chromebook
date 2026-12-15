@@ -178,6 +178,7 @@
 
   function init() {
     addPage();
+    window.addEventListener('viceclips:refresh-vault', () => { if ($('view-vault') && $('view-vault').classList.contains('active')) renderVault(); });
     const results=$('vcHighlightResults');
     if(results){new MutationObserver(addResultActions).observe(results,{childList:true,subtree:true}); addResultActions();}
     renderVault();
