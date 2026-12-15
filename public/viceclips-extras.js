@@ -33,6 +33,7 @@
     if (name === 'highlights') refreshSourceOptions();
     if (name === 'brand') loadBrandKit();
     if (name === 'social') { loadSocialSourceOptions(); renderCalendar(); }
+    if (name === 'team') loadTeamWorkspace();
   }
 
   function clearExtra() {
@@ -45,12 +46,14 @@
     nav.insertAdjacentHTML('beforeend',
       '<button type="button" data-extra-view="highlights"><span class="nav-icon">✦</span><span class="nav-text">Smart Highlights</span></button>' +
       '<button type="button" data-extra-view="brand"><span class="nav-icon">◇</span><span class="nav-text">Brand Kit</span></button>' +
-      '<button type="button" data-extra-view="social"><span class="nav-icon">↗</span><span class="nav-text">Social Studio</span></button>'
+      '<button type="button" data-extra-view="social"><span class="nav-icon">↗</span><span class="nav-text">Social Studio</span></button>' +
+      '<button type="button" data-extra-view="team"><span class="nav-icon">◎</span><span class="nav-text">Team Workspace</span></button>'
     );
     nav.querySelectorAll('[data-extra-view]').forEach(button => {
       button.addEventListener('click', () => showExtra(button.dataset.extraView,
         button.dataset.extraView === 'highlights' ? 'Smart Highlights' :
-        button.dataset.extraView === 'brand' ? 'Brand Kit' : 'Social Studio'));
+        button.dataset.extraView === 'brand' ? 'Brand Kit' :
+        button.dataset.extraView === 'team' ? 'Team Workspace' : 'Social Studio'));
     });
   }
   document.querySelectorAll('.nav [data-view], [data-go]').forEach(button => {
@@ -130,6 +133,132 @@
         '<p class="vc-footer-note">The calendar stores a local publishing plan in this browser. It does not automatically publish, connect social accounts or fetch platform analytics; those require platform-specific OAuth approval and a backend publishing service.</p>' +
       '</section>'
     );
+  }
+
+
+  if (main && !$('view-team')) {
+    main.insertAdjacentHTML('beforeend',
+      '<section class="view vc-extra-view" id="view-team">' +
+        '<div class="vc-extra-head"><div><div class="eyebrow">COLLABORATION WORKSPACE</div><h1>Team Workspace</h1><p>Invite editors and viewers, switch between workspaces and control who can access your creator projects.</p></div><span class="vc-extra-tag">ACCOUNT FEATURE</span></div>' +
+        '<div class="vc-team-grid">' +
+          '<section class="vc-panel"><div class="vc-ai-cardhead"><div><h2>Workspace members</h2><p>People who can access the current workspace.</p></div><span class="vc-extra-tag" id="vcTeamMemberCount">— MEMBERS</span></div>' +
+            '<div class="vc-field"><label for="vcTeamWorkspaceSelect">CURRENT WORKSPACE</label><select id="vcTeamWorkspaceSelect"><option value="">Loading workspaces…</option></select></div>' +
+            '<div id="vcTeamMembers" class="vc-team-members"><div class="vc-empty">Sign in to a personal account to load team members.</div></div>' +
+            '<div class="vc-team-invites"><h3>Pending invitations</h3><div id="vcTeamPending"><div class="vc-empty">No invitations loaded.</div></div></div>' +
+          '</section>' +
+          '<section class="vc-panel"><div class="vc-ai-cardhead"><div><h2>Invite a teammate</h2><p>Generate a time-limited invite code for a specific email account.</p></div><span class="vc-ai-step">01</span></div>' +
+            '<div class="vc-field"><label for="vcTeamInviteEmail">TEAMMATE EMAIL</label><input id="vcTeamInviteEmail" type="email" maxlength="254" placeholder="teammate@example.com"></div>' +
+            '<div class="vc-field"><label for="vcTeamInviteRole">ROLE</label><select id="vcTeamInviteRole"><option value="editor">Editor · can work on the workspace</option><option value="viewer">Viewer · read-only team member</option></select></div>' +
+            '<button class="vc-action" id="vcTeamInviteButton" type="button">Generate invitation code</button>' +
+            '<div class="vc-team-invite-result" id="vcTeamInviteResult"><div class="vc-empty">An invitation code will appear here after creation.</div></div>' +
+            '<div class="vc-notice">ViceClips does not have an email delivery provider connected yet. Copy the code and send it to the exact email address you invited. The code expires after seven days.</div>' +
+            '<div class="vc-team-accept"><h3>Accept an invitation</h3><p>Paste a code you received for this email account.</p><div class="vc-field"><label for="vcTeamAcceptToken">INVITATION CODE</label><input id="vcTeamAcceptToken" type="password" maxlength="64" placeholder="Paste your 64-character code"></div><button class="vc-action secondary" id="vcTeamAcceptButton" type="button">Accept invitation</button></div>' +
+            '<div id="vcTeamStatus" class="vc-status-line" role="status" aria-live="polite"></div>' +
+          '</section>' +
+        '</div>' +
+        '<p class="vc-footer-note">Team Workspace requires a PostgreSQL-backed account. Workspace members share access to the workspace; editors/viewers currently use shared workspace access rather than per-project sharing. Owner/admin members manage invitations and membership. Invitation delivery is manual until an email provider is configured.</p>' +
+      '</section>'
+    );
+  }
+
+
+  async function loadTeamWorkspace() {
+    const membersRoot=$('vcTeamMembers');
+    if(!membersRoot)return;
+    membersRoot.innerHTML='<div class="vc-empty">Loading workspace…</div>';
+    $('vcTeamPending').innerHTML='<div class="vc-empty">Loading invitations…</div>';
+    $('vcTeamStatus').textContent='';
+    try {
+      const data=await api('/api/team','GET');
+      const selector=$('vcTeamWorkspaceSelect');
+      selector.innerHTML='';
+      (data.workspaces||[]).forEach(workspace=>selector.add(new Option(workspace.name+' · '+workspace.role,workspace.id)));
+      selector.value=data.workspace.id;
+      selector.disabled=(data.workspaces||[]).length<2;
+      $('vcTeamInviteButton').disabled=!data.canManage;
+      $('vcTeamInviteEmail').disabled=!data.canManage;
+      $('vcTeamInviteRole').disabled=!data.canManage;
+      $('vcTeamMemberCount').textContent=(data.members||[]).length+' MEMBERS';
+      membersRoot.innerHTML='';
+      (data.members||[]).forEach(member=>{
+        const card=document.createElement('article');card.className='vc-team-member';
+        const main=document.createElement('div');main.className='vc-team-member-main';
+        const avatar=document.createElement('span');avatar.className='vc-team-avatar';avatar.textContent=(member.displayName||member.email||'?').trim().charAt(0).toUpperCase();
+        const copy=document.createElement('div');copy.className='vc-team-member-copy';
+        const name=document.createElement('b');name.textContent=member.displayName||member.email;
+        const email=document.createElement('small');email.textContent=member.email;
+        copy.append(name,email);main.append(avatar,copy);
+        const meta=document.createElement('div');meta.className='vc-team-member-meta';
+        const role=document.createElement('span');role.className='vc-extra-tag';role.textContent=String(member.role||'member').toUpperCase();
+        meta.append(role);
+        if(data.canManage&&member.role!=='owner'){
+          const remove=document.createElement('button');remove.type='button';remove.className='vc-action secondary';remove.textContent='Remove';
+          remove.addEventListener('click',async()=>{
+            if(!window.confirm('Remove '+(member.displayName||member.email)+' from this workspace?'))return;
+            try{await api('/api/team/members/'+encodeURIComponent(member.id),'DELETE');loadTeamWorkspace();}
+            catch(error){$('vcTeamStatus').textContent=error.message||'Could not remove member.';}
+          });
+          meta.append(remove);
+        }
+        card.append(main,meta);membersRoot.append(card);
+      });
+      if(!(data.members||[]).length)membersRoot.innerHTML='<div class="vc-empty">No workspace members found.</div>';
+      const pending=$('vcTeamPending');pending.innerHTML='';
+      (data.invites||[]).forEach(invite=>{
+        const card=document.createElement('article');card.className='vc-team-pending-item';
+        const detail=document.createElement('div');detail.className='vc-team-member-copy';
+        const email=document.createElement('b');email.textContent=invite.invited_email;
+        const role=document.createElement('small');role.textContent=String(invite.role).toUpperCase()+' · expires '+new Date(invite.expires_at).toLocaleString();
+        detail.append(email,role);card.append(detail);
+        if(data.canManage){
+          const revoke=document.createElement('button');revoke.type='button';revoke.className='vc-action secondary';revoke.textContent='Revoke';
+          revoke.addEventListener('click',async()=>{try{await api('/api/team/invites/'+encodeURIComponent(invite.id),'DELETE');loadTeamWorkspace();}catch(error){$('vcTeamStatus').textContent=error.message;}});
+          card.append(revoke);
+        }
+        pending.append(card);
+      });
+      if(!(data.invites||[]).length)pending.innerHTML='<div class="vc-empty">No pending invitations.</div>';
+      $('vcTeamStatus').textContent='Workspace: '+data.workspace.name+' · Your role: '+data.role+'.';
+    } catch(error) {
+      membersRoot.innerHTML='<div class="vc-empty">'+escapeText(error.message||'Team Workspace is unavailable.')+'</div>';
+      $('vcTeamPending').innerHTML='';
+      $('vcTeamInviteButton').disabled=true;
+      $('vcTeamInviteEmail').disabled=true;
+      $('vcTeamInviteRole').disabled=true;
+      $('vcTeamStatus').textContent=error.message||'Sign in with a database-backed account to use Team Workspace.';
+    }
+  }
+
+  async function createTeamInvite() {
+    const email=$('vcTeamInviteEmail').value.trim();
+    if(!email){$('vcTeamStatus').textContent='Enter the teammate email address.';return;}
+    const button=$('vcTeamInviteButton');button.disabled=true;button.textContent='Creating…';
+    try {
+      const result=await api('/api/team/invites','POST',{email,role:$('vcTeamInviteRole').value});
+      const root=$('vcTeamInviteResult');root.innerHTML='';
+      const label=document.createElement('p');label.textContent='Send this code to '+result.invite.invited_email+'. Expires '+new Date(result.invite.expires_at).toLocaleString()+'.';
+      const code=document.createElement('code');code.className='vc-team-invite-code';code.textContent=result.token;
+      const copy=document.createElement('button');copy.type='button';copy.className='vc-action secondary';copy.textContent='Copy invitation code';copy.addEventListener('click',()=>copyText(result.token));
+      root.append(label,code,copy);
+      $('vcTeamInviteEmail').value='';
+      $('vcTeamStatus').textContent=result.message||'Invitation created.';
+      loadTeamWorkspace();
+    } catch(error) {
+      $('vcTeamStatus').textContent=error.message||'Could not create invitation.';
+    } finally {button.disabled=false;button.textContent='Generate invitation code';}
+  }
+
+  async function acceptTeamInvite() {
+    const token=$('vcTeamAcceptToken').value.trim();
+    if(!token){$('vcTeamStatus').textContent='Paste the invitation code first.';return;}
+    const button=$('vcTeamAcceptButton');button.disabled=true;button.textContent='Accepting…';
+    try {
+      const data=await api('/api/team/accept','POST',{token});
+      $('vcTeamAcceptToken').value='';
+      $('vcTeamStatus').textContent='Invitation accepted. Switched to '+(data.workspace&&data.workspace.name||'the invited workspace')+'.';
+      loadTeamWorkspace();
+    } catch(error) {$('vcTeamStatus').textContent=error.message||'Could not accept this invitation.';}
+    finally {button.disabled=false;button.textContent='Accept invitation';}
   }
 
   function refreshSourceOptions() {
@@ -646,6 +775,16 @@
   if ($('vcGenerateHooks')) $('vcGenerateHooks').addEventListener('click', generateHooks);
   if ($('vcCalendarSave')) $('vcCalendarSave').addEventListener('click', saveCalendarPost);
   if ($('vcCalendarUsePack')) $('vcCalendarUsePack').addEventListener('click', useGeneratedPostPack);
+  if ($('vcTeamInviteButton')) $('vcTeamInviteButton').addEventListener('click', createTeamInvite);
+  if ($('vcTeamAcceptButton')) $('vcTeamAcceptButton').addEventListener('click', acceptTeamInvite);
+  if ($('vcTeamWorkspaceSelect')) $('vcTeamWorkspaceSelect').addEventListener('change', async()=>{
+    const workspaceId=$('vcTeamWorkspaceSelect').value;
+    if(!workspaceId)return;
+    try {
+      await api('/api/team/switch','POST',{workspaceId});
+      window.location.reload();
+    } catch(error) {$('vcTeamStatus').textContent=error.message||'Could not switch workspace.';loadTeamWorkspace();}
+  });
 
   refreshSourceOptions();
   loadSocialSourceOptions();
