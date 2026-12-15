@@ -1,4 +1,4 @@
-const CACHE = 'viceclips-private-v8';
+const CACHE = 'viceclips-private-v9';
 const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icons/viceclips.svg', '/viceclips-extras.css', '/viceclips-extras.js', '/viceclips-pro.css', '/viceclips-pro.js', '/viceclips-ai.css', '/viceclips-ai.js'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)));
