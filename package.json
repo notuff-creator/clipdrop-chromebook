@@ -6,7 +6,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "check": "node --check server.js && node --check transcription-engine.js && node --check public/service-worker.js && node --check public/viceclips-extras.js && node --check public/viceclips-pro.js && node --check public/viceclips-ai.js && node --check database.js",
+    "check": "node --check server.js && node --check transcription-engine.js && node --check public/service-worker.js && node --check public/viceclips-extras.js && node --check public/viceclips-pro.js && node --check public/viceclips-ai.js && node --check database.js && node --check project-xml.js",
     "test": "node --test tests/*.test.cjs"
   },
   "dependencies": {
