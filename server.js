@@ -1592,18 +1592,18 @@ app.get('/api/preview/:id',(req,res) => {
   if (!grant || grant.kind !== 'source-preview' || grant.id !== req.params.id || grant.expiresAt <= Date.now() || !grant.workspaceId || grant.workspaceId !== ((jobs.get(req.params.id) || {}).workspaceId || 'legacy-shared')) {
     return res.status(401).send('Preview link is invalid or expired. Reopen the source in ViceClips.');
   }
-  const j = getWorkspaceRecord(req, jobs, req.params.id);
-  if (!j || j.status !== 'completed' || !j.filePath) return res.status(404).send('The preview source is not ready or has expired.');
+  const j = jobs.get(req.params.id);
+  if (!j || (j.workspaceId || 'legacy-shared') !== grant.workspaceId || j.status !== 'completed' || !j.filePath) return res.status(404).send('The preview source is not ready or has expired.');
   sendInlineMedia(res,j.filePath);
 });
 app.get('/api/file/:id',(req,res) => {
   const ticket = String(req.query.ticket || '');
   const grant = downloadTickets.get(ticket);
-  if (!grant || grant.kind !== 'source' || grant.id !== req.params.id || grant.expiresAt <= Date.now() || !grant.workspaceId || grant.workspaceId !== ((clips.get(req.params.id) || {}).workspaceId || 'legacy-shared')) {
+  if (!grant || grant.kind !== 'source' || grant.id !== req.params.id || grant.expiresAt <= Date.now() || !grant.workspaceId || grant.workspaceId !== ((jobs.get(req.params.id) || {}).workspaceId || 'legacy-shared')) {
     return res.status(401).send('Download link is invalid or expired. Request a new link in ViceClips.');
   }
-  const j = getWorkspaceRecord(req, jobs, req.params.id);
-  if (!j || j.status !== 'completed' || !j.filePath) return res.status(404).send('The file is not ready or has expired.');
+  const j = jobs.get(req.params.id);
+  if (!j || (j.workspaceId || 'legacy-shared') !== grant.workspaceId || j.status !== 'completed' || !j.filePath) return res.status(404).send('The file is not ready or has expired.');
   res.download(j.filePath,j.filename);
 });
 app.post('/api/highlights', privateApi, async (req, res) => {
@@ -2097,21 +2097,21 @@ app.post('/api/clip/:id/preview-ticket',privateApi,(req,res) => {
 app.get('/api/clip/:id/preview',(req,res) => {
   const ticket = String(req.query.ticket || '');
   const grant = downloadTickets.get(ticket);
-  if (!grant || grant.kind !== 'clip-preview' || grant.id !== req.params.id || grant.expiresAt <= Date.now() || !workspaceMatches(req, grant)) {
+  if (!grant || grant.kind !== 'clip-preview' || grant.id !== req.params.id || grant.expiresAt <= Date.now() || !grant.workspaceId || grant.workspaceId !== ((clips.get(req.params.id) || {}).workspaceId || 'legacy-shared')) {
     return res.status(401).send('Clip preview link is invalid or expired. Reopen the rendered clip in ViceClips.');
   }
-  const c = getWorkspaceRecord(req, clips, req.params.id);
-  if (!c || c.status !== 'completed' || !c.filePath) return res.status(404).send('The rendered preview is not ready or has expired.');
+  const c = clips.get(req.params.id);
+  if (!c || (c.workspaceId || 'legacy-shared') !== grant.workspaceId || c.status !== 'completed' || !c.filePath) return res.status(404).send('The rendered preview is not ready or has expired.');
   sendInlineMedia(res,c.filePath);
 });
 app.get('/api/clip/:id/file',(req,res) => {
   const ticket = String(req.query.ticket || '');
   const grant = downloadTickets.get(ticket);
-  if (!grant || grant.kind !== 'clip' || grant.id !== req.params.id || grant.expiresAt <= Date.now() || !workspaceMatches(req, grant)) {
+  if (!grant || grant.kind !== 'clip' || grant.id !== req.params.id || grant.expiresAt <= Date.now() || !grant.workspaceId || grant.workspaceId !== ((clips.get(req.params.id) || {}).workspaceId || 'legacy-shared')) {
     return res.status(401).send('Clip link is invalid or expired. Request a new link in ViceClips.');
   }
-  const c = getWorkspaceRecord(req, clips, req.params.id);
-  if (!c || c.status !== 'completed' || !c.filePath) return res.status(404).send('Clip is not ready or has expired.');
+  const c = clips.get(req.params.id);
+  if (!c || (c.workspaceId || 'legacy-shared') !== grant.workspaceId || c.status !== 'completed' || !c.filePath) return res.status(404).send('Clip is not ready or has expired.');
   res.download(c.filePath,c.filename);
 });
 
