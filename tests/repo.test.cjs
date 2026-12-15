@@ -768,7 +768,7 @@ test('finished clips can export a workspace-scoped FCPXML timeline', async () =>
   app.locals.jobs.set(brollId,{id:brollId,status:'completed',filePath:path.join(dir,'broll.mp4'),filename:'broll.mp4',duration:40,workspaceId:'legacy-shared'});
   app.locals.voiceoverAssets.set(voiceId,{id:voiceId,filePath:path.join(dir,'voice.wav'),filename:'voice.wav',createdAt:Date.now(),workspaceId:'legacy-shared'});
   app.locals.clips.set(clipId,{
-    id:clipId,status:'completed',filePath:path.join(dir,'rendered.mp4'),filename:'finished.mp4',
+    id:clipId,sourceId,status:'completed',filePath:path.join(dir,'rendered.mp4'),filename:'finished.mp4',
     start:10,end:40,duration:30,aspectRatio:'9:16',workspaceId:'legacy-shared',
     brollSourceId:brollId,brollSourceStart:2,brollAt:4,brollDuration:5,
     voiceoverAssetId:voiceId,voiceoverAt:3
