@@ -36,7 +36,7 @@ const TTL_MS = 60 * 60 * 1000;
 const HOSTS = ['youtube.com','youtu.be','vimeo.com','dailymotion.com','soundcloud.com','tiktok.com','twitch.tv','kick.com'];
 const VIDEO_EXT = ['mp4','webm','mkv'];
 const AUDIO_EXT = ['mp3','m4a','opus','flac','wav'];
-app.use(express.json({ limit: '32kb' }));
+app.use(express.json({ limit: '2mb' }));
 
 function tokenEqual(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;
@@ -656,6 +656,7 @@ app.get('/api/worker/next', windowsWorkerApi, (req, res) => {
       overlayColor: clip.overlayColor,
       audioEnhance: clip.audioEnhance,
       focalX: Number.isFinite(clip.focalX) ? clip.focalX : 50,
+      smartReframe: clip.smartReframe === true,
       transcriptionId: clip.transcriptionId || '',
       captionStyle: clip.captionStyle || 'karaoke'
     } });
@@ -852,6 +853,77 @@ app.post('/api/worker/transcriptions/:id/fail', windowsWorkerApi, (req, res) => 
   task.message = task.error;
   task.finishedAt = Date.now();
   res.json({ ok: true });
+});
+
+
+app.post('/api/worker/clips/:id/reframe', windowsWorkerApi, async (req, res) => {
+  const clip = clips.get(req.params.id);
+  if (!clip || clip.status !== 'processing' || clip.assignedWorkerId !== req.worker.id || clip.smartReframe !== true) {
+    return res.status(404).json({ error: 'AI Reframe is not enabled for this assigned clip.' });
+  }
+  const apiKey = groqApiKey();
+  if (!apiKey) return res.status(503).json({ error: 'VICECLIPS_GROQ_API_KEY is not configured on the hosting service.' });
+  const frames = Array.isArray(req.body.frames) ? req.body.frames : [];
+  if (frames.length < 2 || frames.length > 3) return res.status(400).json({ error: 'AI Reframe requires two or three sampled frames.' });
+  try {
+    const imageParts = [];
+    const sampleTimes = [];
+    for (let index = 0; index < frames.length; index++) {
+      const frame = frames[index];
+      const time = Number(frame.time);
+      const encoded = String(frame.imageBase64 || '');
+      if (!Number.isFinite(time) || time < 0 || time > clip.duration || encoded.length > 750000) {
+        throw new Error('A sampled frame has invalid timing or size.');
+      }
+      const bytes = Buffer.from(encoded, 'base64');
+      if (bytes.length < 100 || bytes.length > 550000 || bytes[0] !== 0xff || bytes[1] !== 0xd8) {
+        throw new Error('A sampled frame is not a valid JPEG image.');
+      }
+      sampleTimes.push(time);
+      imageParts.push({ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + bytes.toString('base64') } });
+    }
+    const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'qwen/qwen3.8-27b',
+        temperature: 0.1,
+        max_completion_tokens: 700,
+        response_format: { type: 'json_object' },
+        messages: [
+          {
+            role: 'system',
+            content: 'You are a video reframing assistant. Inspect the supplied video frames in chronological order. Identify the main visible person or the central gameplay/action subject that should stay inside a vertical crop. For each image return its index and center_x as a number from 0 to 1 representing the horizontal center of the subject in the full frame. Prefer the main active subject over decorative UI, subtitles or background. If no clear person exists, choose the visual action center. Never invent an off-screen subject. Return JSON only: {"frames":[{"index":0,"center_x":0.5,"confidence":0.8}]}'
+          },
+          { role: 'user', content: [{ type: 'text', text: 'These are three chronological samples from a ' + clip.duration.toFixed(1) + ' second clip. Keep the same main subject or gameplay action centered through the clip. Return one horizontal center for each supplied frame in the same order.' }].concat(imageParts) }
+        ]
+      }),
+      signal: AbortSignal.timeout(90000)
+    });
+    const raw = await response.text();
+    let data;
+    try { data = JSON.parse(raw); } catch { throw new Error('The vision service returned an invalid response.'); }
+    if (!response.ok) {
+      const message = data && data.error && data.error.message;
+      throw new Error(message || 'The vision model request failed (' + response.status + ').');
+    }
+    const answer = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+    let parsed;
+    try { parsed = typeof answer === 'string' ? JSON.parse(answer) : answer; }
+    catch { throw new Error('The vision model did not return valid framing data.'); }
+    const returned = Array.isArray(parsed && parsed.frames) ? parsed.frames : [];
+    const points = sampleTimes.map((time, index) => {
+      const result = returned.find(item => Number(item.index) === index) || returned[index] || {};
+      const centerX = Number(result.center_x);
+      const confidence = Number(result.confidence);
+      if (!Number.isFinite(centerX) || centerX < 0 || centerX > 1) throw new Error('The vision model returned an invalid subject position.');
+      return { time, centerX: Math.round(centerX * 1000) / 1000, confidence: Number.isFinite(confidence) ? Math.max(0, Math.min(1, confidence)) : 0.5 };
+    });
+    clip.reframePoints = points;
+    res.json({ ok: true, points });
+  } catch (error) {
+    res.status(502).json({ error: String(error && error.message || 'AI Reframe could not analyze these frames.').slice(0, 300) });
+  }
 });
 
 app.get('/api/worker/clips/:id/captions', windowsWorkerApi, (req, res) => {
@@ -1487,6 +1559,8 @@ app.post('/api/clip', privateApi, async (req, res) => {
     const audioEnhance = req.body.audioEnhance === true;
     const focalX = Number(req.body.focalX === undefined ? 50 : req.body.focalX);
     if (!Number.isFinite(focalX) || focalX < 0 || focalX > 100) throw new Error('Focus position must be between 0 and 100.');
+    const smartReframe = req.body.smartReframe === true;
+    if (smartReframe && !groqApiKey()) throw new Error('AI Reframe needs VICECLIPS_GROQ_API_KEY configured by the owner.');
     const transcriptionId = String(req.body.transcriptionId || '');
     const captionStyle = String(req.body.captionStyle || 'karaoke').toLowerCase();
     if (!['karaoke', 'bold', 'clean'].includes(captionStyle)) throw new Error('Choose a supported caption style.');
@@ -1501,7 +1575,7 @@ app.post('/api/clip', privateApi, async (req, res) => {
     await fsp.mkdir(dir, { recursive: true });
     const clip = {
       id, dir, sourceId, start, end, duration, aspectRatio, layout,
-      overlayText, overlayColor, audioEnhance, focalX, transcriptionId, captionStyle,
+      overlayText, overlayColor, audioEnhance, focalX, smartReframe, transcriptionId, captionStyle,
       status: 'queued', progress: 0,
       message: onlineWindowsWorkers().length
         ? 'Queued for local Windows rendering'
