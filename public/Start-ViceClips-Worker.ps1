@@ -469,6 +469,16 @@ function Invoke-ClipJob($Job) {
             }
         }
 
+        $voiceoverPath = ''
+        if (-not [string]::IsNullOrWhiteSpace([string]$Job.voiceoverAssetId)) {
+            $voiceoverPath = Join-Path $jobDir 'voiceover.wav'
+            $voiceoverUri = $script:ServerUrl.TrimEnd('/') + '/api/worker/clips/' + $jobId + '/voiceover-source'
+            Invoke-WebRequest -UseBasicParsing -Uri $voiceoverUri -Method Get -Headers $headers -OutFile $voiceoverPath -TimeoutSec 180
+            if (-not (Test-Path -LiteralPath $voiceoverPath) -or (Get-Item -LiteralPath $voiceoverPath).Length -lt 128) {
+                throw 'The selected voiceover audio could not be downloaded to the Windows host.'
+            }
+        }
+
         $captionPath = Join-Path $jobDir 'captions.ass'
         if (-not [string]::IsNullOrWhiteSpace([string]$Job.transcriptionId)) {
             $captionUri = $script:ServerUrl.TrimEnd('/') + '/api/worker/clips/' + $jobId + '/captions'
@@ -586,25 +596,68 @@ function Invoke-ClipJob($Job) {
             '-ss',[string]$Job.start,
             '-i',$sourcePath
         )
+        $brollInputIndex = -1
+        $voiceoverInputIndex = -1
+        $nextInputIndex = 1
         if (-not [string]::IsNullOrWhiteSpace($brollPath)) {
             $brollSourceStart = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.###}', [Math]::Max(0, [double]$Job.brollSourceStart))
             $arguments += @('-ss',$brollSourceStart,'-i',$brollPath)
+            $brollInputIndex = $nextInputIndex
+            $nextInputIndex++
+        }
+        if (-not [string]::IsNullOrWhiteSpace($voiceoverPath)) {
+            $arguments += @('-i',$voiceoverPath)
+            $voiceoverInputIndex = $nextInputIndex
+            $nextInputIndex++
         }
         $arguments += @('-t',$clipDurationText)
-        if (-not [string]::IsNullOrWhiteSpace($brollPath)) {
-            $brollWidth = [Math]::Max(240, [int]($width / 3))
-            $brollAt = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.###}', [Math]::Max(0, [double]$Job.brollAt))
-            $brollEnd = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.###}', ([double]$Job.brollAt + [double]$Job.brollDuration))
-            $filterGraph = "[0:v]" + $videoFilter + "[base];[1:v]scale=" + $brollWidth + ":-2[insert];[base][insert]overlay=x=main_w-overlay_w-40:y=140:enable='between(t\," + $brollAt + "\," + $brollEnd + ")'[vout]"
-            $arguments += @('-filter_complex',$filterGraph,'-map','[vout]','-map','0:a?')
+
+        if ($brollInputIndex -ge 0 -or $voiceoverInputIndex -ge 0) {
+            $filterParts = New-Object 'System.Collections.Generic.List[string]'
+            if ($brollInputIndex -ge 0) {
+                $brollWidth = [Math]::Max(240, [int]($width / 3))
+                $brollAt = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.###}', [Math]::Max(0, [double]$Job.brollAt))
+                $brollEnd = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.###}', ([double]$Job.brollAt + [double]$Job.brollDuration))
+                $filterParts.Add('[0:v]' + $videoFilter + '[base]')
+                $filterParts.Add('[' + $brollInputIndex + ':v]scale=' + $brollWidth + ':-2[insert]')
+                $filterParts.Add("[base][insert]overlay=x=main_w-overlay_w-40:y=140:enable='between(t\," + $brollAt + "\," + $brollEnd + ")'[vout]")
+            } else {
+                $filterParts.Add('[0:v]' + $videoFilter + '[vout]')
+            }
+
+            if ($voiceoverInputIndex -ge 0) {
+                $voiceoverAtMs = [Math]::Max(0, [int]([double]$Job.voiceoverAt * 1000))
+                $voiceoverAtText = [string]$voiceoverAtMs
+                $voiceoverVolume = [Math]::Max(0.0, [Math]::Min(2.0, [double]$Job.voiceoverVolume))
+                $volumeText = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.##}', $voiceoverVolume)
+                $mainAudio = & $FfprobePath -v error -select_streams a:0 -show_entries stream=codec_type -of default=noprint_wrappers=1:nokey=1 $sourcePath 2>$null
+                if ([string]$mainAudio -match 'audio') {
+                    $filterParts.Add('[0:a]volume=0.35[mainaudio]')
+                    $filterParts.Add("[" + $voiceoverInputIndex + ":a]adelay=" + $voiceoverAtText + "|" + $voiceoverAtText + ",volume=" + $volumeText + "[voiceaudio]")
+                    $filterParts.Add('[mainaudio][voiceaudio]amix=inputs=2:duration=first:dropout_transition=2[aout]')
+                } else {
+                    $filterParts.Add("[" + $voiceoverInputIndex + ":a]adelay=" + $voiceoverAtText + "|" + $voiceoverAtText + ",volume=" + $volumeText + "[aout]")
+                }
+            }
+
+            $filterGraph = [string]::Join(';', $filterParts)
+            $arguments += @('-filter_complex',$filterGraph,'-map','[vout]')
+            if ($voiceoverInputIndex -ge 0) {
+                $arguments += @('-map','[aout]')
+            } else {
+                $arguments += @('-map','0:a?')
+            }
         } else {
             $arguments += @('-vf',$videoFilter)
         }
-        $arguments += @(
-            '-c:v','libx264','-preset','veryfast','-crf','21',
-            '-c:a','aac','-b:a','160k'
-        )
-        if ($Job.audioEnhance -eq $true) { $arguments += @('-af','loudnorm=I=-16:LRA=11:TP=-1.5') }
+
+        $arguments += @('-c:v','libx264','-preset','veryfast','-crf','21')
+        if ($voiceoverInputIndex -ge 0 -or $Job.audioEnhance -eq $true) {
+            $arguments += @('-c:a','aac','-b:a','160k')
+        } else {
+            $arguments += @('-c:a','aac','-b:a','160k')
+        }
+        if ($Job.audioEnhance -eq $true -and $voiceoverInputIndex -lt 0) { $arguments += @('-af','loudnorm=I=-16:LRA=11:TP=-1.5') }
         $arguments += @('-movflags','+faststart',$outputPath)
 
         Send-WorkerTaskProgress -Path ('/api/worker/clips/' + $jobId + '/progress') -Progress 15 -Message 'Preparing video layout'
