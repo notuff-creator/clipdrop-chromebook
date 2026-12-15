@@ -39,7 +39,7 @@
     btn.addEventListener('click',openPage);nav.appendChild(btn);
     const section=document.createElement('section');section.id='view-ai-studio';section.className='view vc-extra-view vc-ai-view';
     section.innerHTML=
-      '<header class="vc-ai-heading"><div><div class="eyebrow">VICECLIPS INTELLIGENCE</div><h1>AI Studio</h1><p>Turn a long video into a searchable transcript, AI-selected highlights and captioned short clips.</p></div><span class="vc-extra-tag">SPEECH AI · BETA</span></header>'+
+      '<header class="vc-ai-heading"><div><div class="eyebrow">VICECLIPS INTELLIGENCE</div><h1>AI Studio</h1><p>Turn a long video into a searchable transcript, AI-selected highlights and captioned short clips.</p></div><div class="vc-ai-heading-actions"><span class="vc-extra-tag">SPEECH AI · BETA</span><button id="vcAiProducer" class="vc-action" type="button">✦ AI Producer · Create clips</button><span id="vcAiProducerStatus" class="vc-ai-status" role="status" aria-live="polite">One-click highlight selection and sequential rendering.</span></div></header>'+
       '<div class="vc-ai-grid">'+
         '<section class="vc-panel vc-ai-control"><div class="vc-ai-cardhead"><div><h2>1. Transcribe your video</h2><p>Word-level timestamps power synchronized captions and more accurate edit points.</p></div><span class="vc-ai-step">01</span></div>'+
           '<div class="vc-field"><label for="vcAiSource">SOURCE VIDEO</label><select id="vcAiSource"><option value="">Import or download a video first</option></select></div>'+
@@ -65,6 +65,7 @@
         '<div class="vc-ai-actions"><button id="vcAiFindHighlights" class="vc-action" type="button" disabled>✦ Find AI highlights</button><span class="vc-ai-status" id="vcAiAnalysisStatus">Generate a transcript first.</span></div>'+
         '<div class="vc-ai-progress"><span id="vcAiAnalysisProgress"></span></div>'+
         '<div class="vc-ai-results" id="vcAiResults"><div class="vc-empty">AI-selected moments will appear here.</div></div>'+
+        '<div class="vc-ai-producer-results" id="vcAiProducerResults"><div class="vc-empty">AI Producer exports will appear here after the automatic render run.</div></div>'+
       '</section>'+
       '<section class="vc-panel vc-ai-caption-studio"><div class="vc-ai-cardhead"><div><h2>3. Caption and export</h2><p>Render a selected highlight with word-timed, animated karaoke captions on your Windows PC.</p></div><span class="vc-ai-step">03</span></div>'+
         '<div class="vc-ai-settings vc-ai-render-settings">'+
@@ -105,6 +106,7 @@
     $('vcAiSource').addEventListener('change',sourceChanged);
     $('vcAiBrollSource').addEventListener('change',()=>{ $('vcAiBrollSourceStart').disabled=!$('vcAiBrollSource').value; $('vcAiBrollAt').disabled=!$('vcAiBrollSource').value; $('vcAiBrollDuration').disabled=!$('vcAiBrollSource').value; });
     $('vcAiSuggestBroll').addEventListener('click',suggestBroll);
+    $('vcAiProducer').addEventListener('click',produceClips);
     $('vcAiTranscribe').addEventListener('click',startTranscription);
     $('vcAiFindHighlights').addEventListener('click',findHighlights);
     $('vcAiCopyTranscript').addEventListener('click',copyTranscript);
@@ -211,6 +213,199 @@
     $('vcAiRender').disabled=!words.length;
     setTranscriptStatus('Transcript ready · '+words.length.toLocaleString()+' timestamped words · '+formatTime(task.duration));
     if($('vcAiEnd')&&!$('vcAiEnd').value)$('vcAiEnd').value=Math.min(30,Number(task.duration)||30);
+  }
+
+
+  async function obtainProducerTranscript(sourceId) {
+    if(activeTranscript && activeTranscript.sourceId===sourceId && activeTranscript.status==='completed') return activeTranscript;
+    const cached=read(STORAGE.transcripts,{})[sourceId];
+    if(cached&&cached.id){
+      try{
+        const existing=await api('/api/transcriptions/'+encodeURIComponent(cached.id),'GET');
+        if(existing.status==='completed'&&existing.words&&existing.words.length){
+          acceptTranscript(existing);return existing;
+        }
+      }catch{}
+    }
+    const task=await api('/api/transcriptions','POST',{
+      sourceId,
+      language:$('vcAiLanguage').value,
+      rightsConfirmed:true
+    });
+    activeTranscriptionId=task.id;
+    $('vcAiTranscriptProgress').style.width='2%';
+    setTranscriptStatus('AI Producer is transcribing your source…');
+    const started=Date.now();
+    while(Date.now()-started<60*60*1000){
+      await delay(1600);
+      const state=await api('/api/transcriptions/'+encodeURIComponent(task.id),'GET');
+      $('vcAiTranscriptProgress').style.width=Math.max(2,Math.min(100,Number(state.progress)||0))+'%';
+      setTranscriptStatus(state.message||'Transcribing…');
+      $('vcAiProducerStatus').textContent='Step 1/3 · Transcribing source audio';
+      if(state.status==='completed'&&state.words&&state.words.length){
+        acceptTranscript(state);return state;
+      }
+      if(state.status==='failed')throw new Error(state.error||'The source could not be transcribed.');
+    }
+    throw new Error('Transcription timed out. Check that the Windows host is online.');
+  }
+
+  async function obtainProducerHighlights(transcriptionId) {
+    const job=await api('/api/ai-highlights','POST',{
+      transcriptionId,
+      contentType:$('vcAiContentType').value,
+      clipCount:Number($('vcAiCount').value),
+      clipSeconds:Number($('vcAiLength').value),
+      instructions:$('vcAiInstructions').value.trim()
+    });
+    const started=Date.now();
+    while(Date.now()-started<5*60*1000){
+      await delay(1300);
+      const state=await api('/api/ai-highlights/'+encodeURIComponent(job.id),'GET');
+      $('vcAiAnalysisProgress').style.width=Math.max(3,Math.min(100,Number(state.progress)||0))+'%';
+      setAnalysisStatus(state.message||'Evaluating highlights…');
+      $('vcAiProducerStatus').textContent='Step 2/3 · Finding the best moments';
+      if(state.status==='completed')return Array.isArray(state.suggestions)?state.suggestions:[];
+      if(state.status==='failed')throw new Error(state.error||'AI highlight selection failed.');
+    }
+    throw new Error('AI highlight selection timed out.');
+  }
+
+  async function renderProducerSuggestion(item,index,total,sourceId) {
+    const payload={
+      sourceId,start:Number(item.start),end:Number(item.end),
+      aspectRatio:$('vcAiRenderRatio').value,layout:'fill',
+      audioEnhance:$('vcAiEnhanceSpeech').checked,
+      focalX:Number($('vcAiFocus').value),
+      smartReframe:$('vcAiSmartReframe').checked,
+      thumbnailText:$('vcAiThumbnailTitle').value.trim(),
+      overlayText:$('vcAiOverlayText').value.trim(),
+      overlayColor:$('vcAiOverlayColor').value,
+      brollSourceId:$('vcAiBrollSource').value||'',
+      brollSourceStart:Number($('vcAiBrollSourceStart').value)||0,
+      brollAt:Number($('vcAiBrollAt').value)||0,
+      brollDuration:Number($('vcAiBrollDuration').value)||6,
+      voiceoverAssetId:$('vcAiVoiceTrack').value||'',
+      voiceoverAt:Number($('vcAiVoiceAt').value)||0,
+      voiceoverVolume:Number($('vcAiVoiceVolume').value)||1,
+      transcriptionId:activeTranscript.id,
+      captionStyle:$('vcAiCaptionStyle').value
+    };
+    const created=await api('/api/clip','POST',payload);
+    const started=Date.now();
+    let state=null;
+    while(Date.now()-started<60*60*1000){
+      await delay(1500);
+      state=await api('/api/clip/'+encodeURIComponent(created.id),'GET');
+      const percent=Math.max(0,Math.min(100,Number(state.progress)||0));
+      $('vcAiRenderProgress').style.width=percent+'%';
+      setRenderStatus('Rendering AI highlight '+index+' of '+total+' · '+(state.message||'Windows worker'));
+      $('vcAiProducerStatus').textContent='Step 3/3 · Rendering clip '+index+' of '+total;
+      if(state.status==='completed')break;
+      if(state.status==='failed')throw new Error(state.error||'Clip '+index+' failed to render.');
+    }
+    if(!state||state.status!=='completed')throw new Error('Clip '+index+' rendering timed out.');
+    const exports=read(STORAGE.exports,[]);
+    exports.unshift({
+      clipId:created.id,sourceId,sourceTitle:sourceName(sourceId),
+      start:Number(item.start),end:Number(item.end),
+      aspectRatio:payload.aspectRatio,filename:state.filename||'ViceClips-AI-Producer.mp4',
+      createdAt:Date.now(),captions:true,aiProducer:true
+    });
+    write(STORAGE.exports,exports.slice(0,80));
+    const moments=read(STORAGE.moments,[]);
+    if(!moments.some(x=>x.sourceId===sourceId&&Math.abs(Number(x.start)-Number(item.start))<.5)){
+      moments.unshift({
+        id:'moment-ai-producer-'+Date.now()+'-'+index,
+        sourceId,sourceTitle:sourceName(sourceId),start:Number(item.start),end:Number(item.end),
+        score:item.score||0,savedAt:Date.now(),source:'ai-producer'
+      });
+      write(STORAGE.moments,moments.slice(0,100));
+    }
+    await appendProducerResult(created.id,state,item,index);
+    window.dispatchEvent(new Event('viceclips:refresh-vault'));
+    return created.id;
+  }
+
+  async function appendProducerResult(clipId,state,item,index) {
+    const root=$('vcAiProducerResults');
+    if(root.querySelector('.vc-empty'))root.innerHTML='';
+    const card=document.createElement('article');card.className='vc-ai-producer-result';
+    const info=document.createElement('div');info.className='vc-ai-producer-result-info';
+    const title=document.createElement('b');title.textContent=(index)+'. '+(item.title||'AI highlight');
+    const time=document.createElement('small');time.textContent=formatTime(item.start)+' – '+formatTime(item.end);
+    info.append(title,time);
+    const actions=document.createElement('div');actions.className='vc-ai-producer-result-actions';
+    const preview=document.createElement('button');preview.type='button';preview.className='vc-action secondary';preview.textContent='Preview';
+    const download=document.createElement('a');download.className='vc-action';download.textContent='Download MP4';
+    const xml=document.createElement('a');xml.className='vc-action secondary';xml.textContent='Export XML';
+    const thumbnail=document.createElement('img');thumbnail.className='vc-ai-thumbnail';thumbnail.alt='Generated thumbnail';
+    const video=document.createElement('video');video.controls=true;video.playsInline=true;video.className='vc-ai-video';video.hidden=true;
+    try{
+      const previewTicket=await api('/api/clip/'+encodeURIComponent(clipId)+'/preview-ticket','POST');
+      video.src=previewTicket.url;
+      preview.addEventListener('click',()=>{video.hidden=!video.hidden;if(!video.hidden)video.play().catch(()=>{});});
+      const fileTicket=await api('/api/clip/'+encodeURIComponent(clipId)+'/file-ticket','POST');
+      download.href=fileTicket.url;download.download=state.filename||('ViceClips-'+clipId+'.mp4');
+      xml.href='/api/clip/'+encodeURIComponent(clipId)+'/edit-xml';xml.download='ViceClips-'+clipId+'.fcpxml';
+      try{
+        const cover=await api('/api/clip/'+encodeURIComponent(clipId)+'/thumbnail-ticket','POST');
+        thumbnail.src=cover.url;thumbnail.loading='lazy';
+      }catch{thumbnail.hidden=true;}
+      actions.append(preview,download,xml);
+      card.append(info,thumbnail,video,actions);
+    }catch(error){
+      const failure=document.createElement('p');failure.textContent='Rendered, but secure preview links could not be created: '+(error.message||'unknown error');
+      card.append(info,failure);
+    }
+    root.appendChild(card);
+  }
+
+  async function produceClips() {
+    const sourceId=$('vcAiSource').value;
+    if(!sourceId)return notify('Choose a source video first.');
+    if(!$('vcAiRights').checked)return notify('Confirm that you have the rights to transcribe, analyze and edit this video.');
+    const button=$('vcAiProducer');
+    button.disabled=true;button.textContent='AI Producer running…';
+    $('vcAiProducerResults').innerHTML='<div class="vc-empty">AI Producer is preparing your clip batch…</div>';
+    $('vcAiTranscriptProgress').style.width='2%';
+    $('vcAiAnalysisProgress').style.width='2%';
+    $('vcAiRenderProgress').style.width='0%';
+    let rendered=0,failed=0;
+    try{
+      const transcript=await obtainProducerTranscript(sourceId);
+      if(!transcript||!transcript.words||!transcript.words.length)throw new Error('No timestamped speech was detected in this video.');
+      setTranscriptStatus('Transcript ready · AI Producer is selecting moments.');
+      const suggestions=await obtainProducerHighlights(transcript.id);
+      lastSuggestions=suggestions;renderSuggestions(suggestions);
+      if(!suggestions.length)throw new Error('AI did not find suitable clips. Try different instructions.');
+      const count=Math.min(suggestions.length,Number($('vcAiCount').value)||suggestions.length);
+      $('vcAiProducerResults').innerHTML='';
+      for(let index=0;index<count;index++){
+        const item=suggestions[index];
+        try{
+          await renderProducerSuggestion(item,index+1,count,sourceId);
+          rendered++;
+        }catch(error){
+          failed++;
+          const root=$('vcAiProducerResults');
+          const card=document.createElement('article');card.className='vc-ai-producer-result failed';
+          const title=document.createElement('b');title.textContent=(index+1)+'. '+(item.title||'AI highlight');
+          const message=document.createElement('p');message.textContent=error.message||'Render failed.';
+          card.append(title,message);root.appendChild(card);
+        }
+      }
+      setRenderStatus('AI Producer finished · '+rendered+' rendered · '+failed+' failed.');
+      $('vcAiProducerStatus').textContent='Complete · '+rendered+' clips rendered'+(failed?', '+failed+' failed':'')+'.';
+      $('vcAiProducerResults').scrollIntoView({behavior:'smooth',block:'nearest'});
+      notify('AI Producer complete: '+rendered+' clips rendered.');
+    }catch(error){
+      $('vcAiProducerStatus').textContent=error.message||'AI Producer could not complete this run.';
+      setRenderStatus(error.message||'AI Producer failed.');
+      if(!rendered)$('vcAiProducerResults').innerHTML='<div class="vc-empty">'+escape(error.message||'AI Producer failed.')+'</div>';
+    }finally{
+      button.disabled=false;button.textContent='✦ AI Producer · Create clips';
+    }
   }
 
   async function startTranscription() {
