@@ -87,12 +87,14 @@
             '<div class="vc-field"><label for="vcBrandName">BRAND / CHANNEL NAME</label><input id="vcBrandName" maxlength="48" placeholder="e.g. Notuff Gaming"></div>' +
             '<div class="vc-field"><label for="vcBrandTagline">TAGLINE</label><input id="vcBrandTagline" maxlength="80" placeholder="e.g. Best moments. No filler."></div>' +
             '<div class="vc-field"><label for="vcBrandOverlay">DEFAULT VIDEO OVERLAY TEXT</label><input id="vcBrandOverlay" maxlength="100" placeholder="e.g. FOLLOW FOR MORE"></div>' +
+            '<div class="vc-field"><label for="vcBrandTemplate">BRAND TEMPLATE</label><select id="vcBrandTemplate"><option value="gaming">Gaming Impact</option><option value="podcast">Podcast Minimal</option><option value="neon">Neon Stream</option><option value="clean">Clean Creator</option><option value="custom">Custom</option></select></div>' +
+            '<div class="vc-field"><label for="vcBrandCaptionStyle">CAPTION PRESET</label><select id="vcBrandCaptionStyle"><option value="gaming">Gaming Impact</option><option value="podcast">Podcast Minimal</option><option value="neon">Neon Stream</option><option value="karaoke">Karaoke Highlight</option><option value="bold">Bold Creator</option><option value="clean">Clean Subtitles</option></select></div>' +
             '<div class="vc-field"><label for="vcBrandColor">SIGNATURE TEXT COLOUR</label><input id="vcBrandColor" type="color" value="#ffffff"></div>' +
             '<button class="vc-action" id="vcSaveBrand" type="button">Save brand kit</button><div class="vc-status-line" id="vcBrandStatus" role="status"></div>' +
           '</section>' +
           '<section class="vc-panel"><h2>Live brand preview</h2><p>A preview of the channel identity and the overlay colour saved with your kit.</p>' +
             '<div class="vc-brand-preview" id="vcBrandPreview"><div><strong id="vcBrandPreviewName">YOUR CHANNEL</strong><span id="vcBrandPreviewTagline">YOUR SIGNATURE STYLE</span></div></div>' +
-            '<div class="vc-notice">This starter applies a static text overlay to an exported clip. Full caption themes, word-by-word animation, logo placement and reusable multi-layer templates are not connected yet.</div>' +
+            '<div class="vc-notice">Templates now apply a coordinated caption style, overlay text and signature colour to new AI Studio exports. Multi-layer logo placement and animated intro/outro scenes are still separate editor features.</div>' +
             '<button class="vc-action secondary" id="vcApplyBrand" type="button">Apply defaults in Clip Studio</button>' +
           '</section>' +
         '</div>' +
@@ -317,12 +319,32 @@
     })[character]);
   }
 
+  const brandTemplates = {
+    gaming: { captionStyle:'gaming', color:'#FFD84D', overlay:'FOLLOW FOR MORE', tagline:'BEST MOMENTS · NO FILLER' },
+    podcast: { captionStyle:'podcast', color:'#FFFFFF', overlay:'NEW EPISODES WEEKLY', tagline:'CONVERSATIONS THAT MATTER' },
+    neon: { captionStyle:'neon', color:'#55E7FF', overlay:'SUBSCRIBE FOR MORE', tagline:'STAY IN THE LOOP' },
+    clean: { captionStyle:'clean', color:'#FFFFFF', overlay:'', tagline:'MADE TO BE WATCHED' }
+  };
+
+  function applyBrandTemplateToForm() {
+    const template = $('vcBrandTemplate') ? $('vcBrandTemplate').value : 'custom';
+    const preset = brandTemplates[template];
+    if (!preset) return;
+    $('vcBrandCaptionStyle').value = preset.captionStyle;
+    $('vcBrandColor').value = preset.color;
+    $('vcBrandOverlay').value = preset.overlay;
+    if (!$('vcBrandTagline').value.trim()) $('vcBrandTagline').value = preset.tagline;
+    updateBrandPreview();
+  }
+
   function loadBrandKit() {
     const kit = getBrandKit();
     if ($('vcBrandName')) $('vcBrandName').value = kit.name || '';
     if ($('vcBrandTagline')) $('vcBrandTagline').value = kit.tagline || '';
     if ($('vcBrandOverlay')) $('vcBrandOverlay').value = kit.defaultOverlay || '';
     if ($('vcBrandColor')) $('vcBrandColor').value = /^#[0-9a-f]{6}$/i.test(kit.color || '') ? kit.color : '#ffffff';
+    if ($('vcBrandTemplate')) $('vcBrandTemplate').value = kit.template || 'gaming';
+    if ($('vcBrandCaptionStyle')) $('vcBrandCaptionStyle').value = kit.captionStyle || 'gaming';
     updateBrandPreview();
   }
 
@@ -332,6 +354,9 @@
     $('vcBrandPreviewName').textContent = name.toUpperCase();
     $('vcBrandPreviewTagline').textContent = tagline.toUpperCase();
     $('vcBrandPreviewName').style.color = $('vcBrandColor').value || '#ffffff';
+    const template = $('vcBrandTemplate') ? $('vcBrandTemplate').value : 'custom';
+    const backgrounds = { gaming:'linear-gradient(145deg,#242a35,#101319)', podcast:'linear-gradient(145deg,#292724,#11100f)', neon:'linear-gradient(145deg,#10252d,#101319)', clean:'linear-gradient(145deg,#343943,#191d25)', custom:'linear-gradient(145deg,#252a34,#11151c)' };
+    $('vcBrandPreview').style.background = backgrounds[template] || backgrounds.custom;
   }
 
   function saveBrandKit() {
@@ -339,22 +364,26 @@
       name: $('vcBrandName').value.trim().slice(0, 48),
       tagline: $('vcBrandTagline').value.trim().slice(0, 80),
       defaultOverlay: $('vcBrandOverlay').value.trim().slice(0, 100),
-      color: $('vcBrandColor').value
+      color: $('vcBrandColor').value,
+      template: $('vcBrandTemplate').value,
+      captionStyle: $('vcBrandCaptionStyle').value
     };
     localStorage.setItem('vc-brand-kit', JSON.stringify(kit));
     updateBrandPreview();
-    $('vcBrandStatus').textContent = 'Brand kit saved in this browser.';
+    $('vcBrandStatus').textContent = 'Brand template saved in this browser and ready for new exports.';
     if ($('vcOverlayText') && !$('vcOverlayText').value.trim()) $('vcOverlayText').value = kit.defaultOverlay;
     if ($('vcOverlayColor')) $('vcOverlayColor').value = kit.color;
+    window.dispatchEvent(new Event('viceclips:brand-updated'));
   }
 
   function applyBrandDefaults() {
     const kit = getBrandKit();
     if ($('vcOverlayText')) $('vcOverlayText').value = kit.defaultOverlay || '';
     if ($('vcOverlayColor')) $('vcOverlayColor').value = kit.color || '#ffffff';
+    window.dispatchEvent(new Event('viceclips:brand-updated'));
     const studio = document.querySelector('.nav [data-view="studio"]');
     if (studio) studio.click();
-    if (window.notify) window.notify('Brand overlay defaults applied in Clip Studio.');
+    if (window.notify) window.notify('Brand template defaults applied in Clip Studio and AI Studio.');
   }
 
   function titleFromSource(source) {
@@ -607,6 +636,8 @@
   if ($('vcSaveBrand')) $('vcSaveBrand').addEventListener('click', saveBrandKit);
   if ($('vcBrandApply')) $('vcBrandApply').addEventListener('click', applyBrandDefaults);
   if ($('vcApplyBrand')) $('vcApplyBrand').addEventListener('click', applyBrandDefaults);
+  if ($('vcBrandTemplate')) $('vcBrandTemplate').addEventListener('change', applyBrandTemplateToForm);
+  if ($('vcBrandCaptionStyle')) $('vcBrandCaptionStyle').addEventListener('change', updateBrandPreview);
   ['vcBrandName','vcBrandTagline','vcBrandColor'].forEach(id => {
     if ($(id)) $(id).addEventListener('input', updateBrandPreview);
   });
