@@ -457,6 +457,18 @@ function Invoke-ClipJob($Job) {
         $sourceUri = $script:ServerUrl.TrimEnd('/') + '/api/worker/clips/' + $jobId + '/source'
         Invoke-WebRequest -UseBasicParsing -Uri $sourceUri -Method Get -Headers $headers -OutFile $sourcePath -TimeoutSec 1800
 
+        $brollPath = ''
+        if (-not [string]::IsNullOrWhiteSpace([string]$Job.brollSourceId)) {
+            $brollExtension = [IO.Path]::GetExtension([string]$Job.brollSourceFilename).ToLowerInvariant()
+            if ($brollExtension -notin @('.mp4','.webm','.mkv')) { $brollExtension = '.mp4' }
+            $brollPath = Join-Path $jobDir ('broll' + $brollExtension)
+            $brollUri = $script:ServerUrl.TrimEnd('/') + '/api/worker/clips/' + $jobId + '/broll-source'
+            Invoke-WebRequest -UseBasicParsing -Uri $brollUri -Method Get -Headers $headers -OutFile $brollPath -TimeoutSec 1800
+            if (-not (Test-Path -LiteralPath $brollPath) -or (Get-Item -LiteralPath $brollPath).Length -lt 12) {
+                throw 'The selected B-roll source could not be downloaded to the Windows host.'
+            }
+        }
+
         $captionPath = Join-Path $jobDir 'captions.ass'
         if (-not [string]::IsNullOrWhiteSpace([string]$Job.transcriptionId)) {
             $captionUri = $script:ServerUrl.TrimEnd('/') + '/api/worker/clips/' + $jobId + '/captions'
@@ -567,15 +579,35 @@ function Invoke-ClipJob($Job) {
             $videoFilter += ',' + $drawText
         }
 
+        $clipDuration = [double]$Job.end - [double]$Job.start
+        $clipDurationText = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.###}', $clipDuration)
         $arguments = @(
             '-hide_banner','-y',
             '-ss',[string]$Job.start,
-            '-i',$sourcePath,
-            '-t',[string]([double]$Job.end - [double]$Job.start),
-            '-vf',$videoFilter,
+            '-i',$sourcePath
+        )
+        if (-not [string]::IsNullOrWhiteSpace($brollPath)) {
+            $brollSourceStart = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.###}', [Math]::Max(0, [double]$Job.brollSourceStart))
+            $arguments += @('-ss',$brollSourceStart,'-i',$brollPath)
+        }
+        $arguments += @('-t',$clipDurationText)
+        if (-not [string]::IsNullOrWhiteSpace($brollPath)) {
+            $brollWidth = [Math]::Max(240, [int]($width / 3))
+            $brollAt = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.###}', [Math]::Max(0, [double]$Job.brollAt))
+            $brollEnd = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.###}', ([double]$Job.brollAt + [double]$Job.brollDuration))
+            $filterGraph = "[0:v]" + $videoFilter + "[base];[1:v]scale=" + $brollWidth + ":-2[insert];[base][insert]overlay=x=main_w-overlay_w-40:y=140:enable='between(t\," + $brollAt + "\," + $brollEnd + ")'[vout]"
+            $arguments += @('-filter_complex',$filterGraph,'-map','[vout]','-map','0:a?')
+        } else {
+            $arguments += @('-vf',$videoFilter)
+        }
+        $arguments += @(
             '-c:v','libx264','-preset','veryfast','-crf','21',
             '-c:a','aac','-b:a','160k'
         )
+        if (-not [string]::IsNullOrWhiteSpace($brollPath)) {
+            # Keep the B-roll video silent; use only the original clip's audio.
+            $arguments = @($arguments | Where-Object { $_ -ne '-c:a' })
+        }
         if ($Job.audioEnhance -eq $true) { $arguments += @('-af','loudnorm=I=-16:LRA=11:TP=-1.5') }
         $arguments += @('-movflags','+faststart',$outputPath)
 
