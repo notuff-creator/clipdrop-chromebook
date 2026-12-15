@@ -364,6 +364,9 @@
       const coverDownload=document.createElement('a');coverDownload.className='vc-action secondary';coverDownload.href=thumbnail.url;coverDownload.download=filename.replace(/\.mp4$/i,'-thumbnail.jpg');coverDownload.textContent='Download thumbnail';
       actions.append(coverDownload);root.append(cover);
     } catch {}
+    const xmlLink=document.createElement('a');xmlLink.className='vc-action secondary';xmlLink.href='/api/clip/'+encodeURIComponent(clipId)+'/edit-xml';xmlLink.download='ViceClips-'+clipId+'.fcpxml';xmlLink.textContent='Export project XML';
+    xmlLink.title='FCPXML timeline with source, B-roll and voiceover references. Original media must be relinked in your editor.';
+    actions.append(xmlLink);
     root.append(video,actions);video.load();
   }
 
