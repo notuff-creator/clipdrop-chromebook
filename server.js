@@ -994,6 +994,209 @@ app.get('/api/accounts/me', privateApi, async (req, res) => {
   }
 });
 
+
+function requireTeamAdmin(req, res) {
+  if (!req.userId || !req.workspaceId || req.workspaceId === 'legacy-shared') {
+    res.status(403).json({ error: 'Create or sign in to a personal ViceClips account to use Team Workspace.' });
+    return false;
+  }
+  if (!['owner','admin'].includes(req.workspaceRole)) {
+    res.status(403).json({ error: 'Only workspace owners and admins can manage team members.' });
+    return false;
+  }
+  return true;
+}
+
+async function rotateWorkspaceSession(req, res, workspaceId) {
+  const pool = getPool();
+  const currentCookie = getCookie(req, SESSION_COOKIE);
+  if (currentCookie) {
+    const oldHash = crypto.createHash('sha256').update(currentCookie).digest();
+    await pool.query('DELETE FROM vc_sessions WHERE user_id = $1 AND token_hash = $2', [req.userId, oldHash]);
+  }
+  const currentSession = readSession(req, process.env.VICECLIPS_PRIVATE_ACCESS_TOKEN || '');
+  const remember = currentSession ? currentSession.remembered !== false : true;
+  const session = await createDatabaseSession(res, remember, 'customer', { userId: req.userId, workspaceId });
+  return session;
+}
+
+app.get('/api/team', privateApi, async (req, res) => {
+  if (!req.userId || !req.workspaceId || req.workspaceId === 'legacy-shared') {
+    return res.status(403).json({ error: 'Sign in with an email account to use Team Workspace.' });
+  }
+  try {
+    const pool = getPool();
+    const [workspaceResult, memberResult, inviteResult] = await Promise.all([
+      pool.query(
+        'SELECT id, name, slug, owner_user_id FROM vc_workspaces WHERE id = $1 LIMIT 1',
+        [req.workspaceId]
+      ),
+      pool.query(
+        'SELECT u.id, u.email, u.display_name, m.role, m.joined_at FROM vc_workspace_members m JOIN vc_users u ON u.id = m.user_id WHERE m.workspace_id = $1 ORDER BY CASE WHEN m.role = \\'owner\\' THEN 0 WHEN m.role = \\'admin\\' THEN 1 ELSE 2 END, lower(u.email)',
+        [req.workspaceId]
+      ),
+      pool.query(
+        'SELECT id, invited_email, role, expires_at, created_at FROM vc_workspace_invites WHERE workspace_id = $1 AND accepted_at IS NULL AND expires_at > now() ORDER BY created_at DESC',
+        [req.workspaceId]
+      )
+    ]);
+    if (!workspaceResult.rows.length) return res.status(404).json({ error: 'Workspace not found.' });
+    const workspaces = await pool.query(
+      'SELECT w.id, w.name, w.slug, m.role FROM vc_workspace_members m JOIN vc_workspaces w ON w.id = m.workspace_id WHERE m.user_id = $1 ORDER BY CASE WHEN m.workspace_id = $2 THEN 0 ELSE 1 END, w.created_at',
+      [req.userId, req.workspaceId]
+    );
+    res.json({
+      workspace: workspaceResult.rows[0],
+      members: memberResult.rows.map(row => ({
+        id: row.id, email: row.email, displayName: row.display_name,
+        role: row.role, joinedAt: row.joined_at
+      })),
+      invites: inviteResult.rows,
+      workspaces: workspaces.rows,
+      role: req.workspaceRole,
+      canManage: ['owner','admin'].includes(req.workspaceRole)
+    });
+  } catch (error) {
+    apiError(res, error, 503);
+  }
+});
+
+app.post('/api/team/invites', privateApi, async (req, res) => {
+  if (!requireTeamAdmin(req, res)) return;
+  try {
+    const email = String(req.body.email || '').trim().toLowerCase();
+    const role = String(req.body.role || 'editor').toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || email.length > 254) {
+      throw new Error('Enter a valid email address for the teammate.');
+    }
+    if (!['editor','viewer'].includes(role)) throw new Error('Choose Editor or Viewer for an invitation.');
+    const pool = getPool();
+    const member = await pool.query(
+      'SELECT 1 FROM vc_workspace_members m JOIN vc_users u ON u.id = m.user_id WHERE m.workspace_id = $1 AND lower(u.email) = $2 LIMIT 1',
+      [req.workspaceId, email]
+    );
+    if (member.rows.length) throw new Error('This person is already a member of the current workspace.');
+    const token = crypto.randomBytes(32).toString('hex');
+    const tokenHash = crypto.createHash('sha256').update(token).digest();
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    await pool.query(
+      'DELETE FROM vc_workspace_invites WHERE workspace_id = $1 AND lower(invited_email) = $2 AND accepted_at IS NULL',
+      [req.workspaceId, email]
+    );
+    const result = await pool.query(
+      'INSERT INTO vc_workspace_invites (workspace_id, invited_email, role, token_hash, created_by, expires_at) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id, invited_email, role, expires_at',
+      [req.workspaceId, email, role, tokenHash, req.userId, expiresAt]
+    );
+    res.status(201).json({
+      invite: result.rows[0],
+      token,
+      delivery: 'manual',
+      message: 'Copy this one-time invite code and send it to the teammate. Automatic email delivery is not configured.'
+    });
+  } catch (error) {
+    apiError(res, error, 400);
+  }
+});
+
+app.post('/api/team/accept', privateApi, async (req, res) => {
+  if (!req.userId || !req.workspaceId || req.workspaceId === 'legacy-shared') {
+    return res.status(403).json({ error: 'Sign in to your ViceClips email account before accepting a team invitation.' });
+  }
+  const token = String(req.body.token || '').trim().toLowerCase();
+  if (!/^[a-f0-9]{64}$/.test(token)) return res.status(400).json({ error: 'Paste the complete 64-character invitation code.' });
+  const tokenHash = crypto.createHash('sha256').update(token).digest();
+  const pool = getPool();
+  const client = await pool.connect();
+  let invite;
+  try {
+    await client.query('BEGIN');
+    const userResult = await client.query('SELECT email FROM vc_users WHERE id = $1 LIMIT 1', [req.userId]);
+    if (!userResult.rows.length) throw new Error('Your account could not be found.');
+    const result = await client.query(
+      'SELECT id, workspace_id, invited_email, role FROM vc_workspace_invites WHERE token_hash = $1 AND lower(invited_email) = lower($2) AND accepted_at IS NULL AND expires_at > now() FOR UPDATE',
+      [tokenHash, userResult.rows[0].email]
+    );
+    invite = result.rows[0];
+    if (!invite) throw new Error('This invitation is invalid, expired, already used, or addressed to a different email account.');
+    await client.query(
+      'INSERT INTO vc_workspace_members (workspace_id,user_id,role,joined_at) VALUES ($1,$2,$3,now()) ON CONFLICT (workspace_id,user_id) DO NOTHING',
+      [invite.workspace_id, req.userId, invite.role]
+    );
+    await client.query('UPDATE vc_workspace_invites SET accepted_at = now() WHERE id = $1', [invite.id]);
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    client.release();
+    apiError(res, error, 400);
+    return;
+  }
+  client.release();
+  try {
+    await rotateWorkspaceSession(req, res, invite.workspace_id);
+    const workspace = await pool.query('SELECT id,name,slug FROM vc_workspaces WHERE id = $1 LIMIT 1', [invite.workspace_id]);
+    res.json({ accepted: true, workspace: workspace.rows[0] || null, role: invite.role });
+  } catch (error) {
+    apiError(res, error, 503);
+  }
+});
+
+app.post('/api/team/switch', privateApi, async (req, res) => {
+  if (!req.userId) return res.status(403).json({ error: 'Sign in to a personal account before switching workspaces.' });
+  const workspaceId = String(req.body.workspaceId || '');
+  if (!workspaceId) return res.status(400).json({ error: 'Choose a workspace first.' });
+  try {
+    const pool = getPool();
+    const result = await pool.query(
+      'SELECT w.id,w.name,w.slug,m.role FROM vc_workspace_members m JOIN vc_workspaces w ON w.id = m.workspace_id WHERE m.user_id = $1 AND m.workspace_id = $2 LIMIT 1',
+      [req.userId, workspaceId]
+    );
+    if (!result.rows.length) return res.status(403).json({ error: 'You are not a member of that workspace.' });
+    const session = await rotateWorkspaceSession(req, res, workspaceId);
+    res.json({ switched: true, workspace: result.rows[0], expiresAt: session.expiresAt });
+  } catch (error) {
+    apiError(res, error, 503);
+  }
+});
+
+app.delete('/api/team/invites/:id', privateApi, async (req, res) => {
+  if (!requireTeamAdmin(req, res)) return;
+  try {
+    const result = await getPool().query(
+      'DELETE FROM vc_workspace_invites WHERE id = $1 AND workspace_id = $2 AND accepted_at IS NULL RETURNING id',
+      [req.params.id, req.workspaceId]
+    );
+    if (!result.rows.length) return res.status(404).json({ error: 'Pending invitation not found.' });
+    res.status(204).end();
+  } catch (error) {
+    apiError(res, error, 503);
+  }
+});
+
+app.delete('/api/team/members/:userId', privateApi, async (req, res) => {
+  if (!requireTeamAdmin(req, res)) return;
+  try {
+    const pool = getPool();
+    const targetId = String(req.params.userId || '');
+    const target = await pool.query(
+      'SELECT role FROM vc_workspace_members WHERE workspace_id = $1 AND user_id = $2 LIMIT 1',
+      [req.workspaceId, targetId]
+    );
+    if (!target.rows.length) return res.status(404).json({ error: 'Workspace member not found.' });
+    if (target.rows[0].role === 'owner') {
+      if (req.workspaceRole !== 'owner') return res.status(403).json({ error: 'Only the workspace owner can remove another owner.' });
+      const owners = await pool.query('SELECT count(*)::int AS count FROM vc_workspace_members WHERE workspace_id = $1 AND role = \\'owner\\'', [req.workspaceId]);
+      if (owners.rows[0].count <= 1) return res.status(409).json({ error: 'A workspace must always have at least one owner.' });
+    }
+    if (targetId === req.userId && target.rows[0].role === 'owner') {
+      return res.status(409).json({ error: 'Transfer ownership before leaving this workspace.' });
+    }
+    await pool.query('DELETE FROM vc_workspace_members WHERE workspace_id = $1 AND user_id = $2', [req.workspaceId,targetId]);
+    res.status(204).end();
+  } catch (error) {
+    apiError(res, error, 503);
+  }
+});
+
 app.delete('/api/accounts/session', privateApi, async (req, res) => {
   const pool = getPool();
   if (pool && req.userId) {
