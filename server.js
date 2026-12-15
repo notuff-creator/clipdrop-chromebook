@@ -655,6 +655,7 @@ app.get('/api/worker/next', windowsWorkerApi, (req, res) => {
       overlayText: clip.overlayText,
       overlayColor: clip.overlayColor,
       audioEnhance: clip.audioEnhance,
+      focalX: Number.isFinite(clip.focalX) ? clip.focalX : 50,
       transcriptionId: clip.transcriptionId || '',
       captionStyle: clip.captionStyle || 'karaoke'
     } });
@@ -1484,6 +1485,8 @@ app.post('/api/clip', privateApi, async (req, res) => {
     const overlayColor = String(req.body.overlayColor || '#ffffff');
     if (!/^#[0-9a-f]{6}$/i.test(overlayColor)) throw new Error('Choose a valid overlay colour.');
     const audioEnhance = req.body.audioEnhance === true;
+    const focalX = Number(req.body.focalX === undefined ? 50 : req.body.focalX);
+    if (!Number.isFinite(focalX) || focalX < 0 || focalX > 100) throw new Error('Focus position must be between 0 and 100.');
     const transcriptionId = String(req.body.transcriptionId || '');
     const captionStyle = String(req.body.captionStyle || 'karaoke').toLowerCase();
     if (!['karaoke', 'bold', 'clean'].includes(captionStyle)) throw new Error('Choose a supported caption style.');
@@ -1498,7 +1501,7 @@ app.post('/api/clip', privateApi, async (req, res) => {
     await fsp.mkdir(dir, { recursive: true });
     const clip = {
       id, dir, sourceId, start, end, duration, aspectRatio, layout,
-      overlayText, overlayColor, audioEnhance, transcriptionId, captionStyle,
+      overlayText, overlayColor, audioEnhance, focalX, transcriptionId, captionStyle,
       status: 'queued', progress: 0,
       message: onlineWindowsWorkers().length
         ? 'Queued for local Windows rendering'
