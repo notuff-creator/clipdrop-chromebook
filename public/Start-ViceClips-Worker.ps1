@@ -315,6 +315,160 @@ function Invoke-DownloadJob($Job) {
     }
 }
 
+
+function Invoke-HighlightScan($Job) {
+    $jobId = [string]$Job.id
+    $jobDir = Join-Path $JobsDir ('highlight-' + $jobId)
+    New-Item -ItemType Directory -Force -Path $jobDir | Out-Null
+    $sourcePath = Join-Path $jobDir 'source.mp4'
+    try {
+        Write-Status 'Scanning video for visual scene changes.'
+        $headers = @{ Authorization = 'Bearer ' + $script:WorkerToken }
+        $sourceUri = $script:ServerUrl.TrimEnd('/') + '/api/worker/highlights/' + $jobId + '/source'
+        Invoke-WebRequest -UseBasicParsing -Uri $sourceUri -Method Get -Headers $headers -OutFile $sourcePath -TimeoutSec 1800
+
+        $durationText = (& $FfprobePath -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 $sourcePath 2>&1 | Select-Object -Last 1)
+        $duration = 0.0
+        $parsed = [double]::TryParse([string]$durationText, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$duration)
+        if (-not $parsed -or $duration -le 0) { throw 'FFprobe could not read the source video duration.' }
+
+        $sceneTimes = New-Object 'System.Collections.Generic.List[double]'
+        $filter = "select='gt(scene,0.22)',showinfo"
+        Send-WorkerTaskProgress -Path ('/api/worker/highlights/' + $jobId + '/progress') -Progress 12 -Message 'Scanning scene changes on your Windows PC'
+        & $FfmpegPath -hide_banner -i $sourcePath -vf $filter -an -f null NUL 2>&1 | ForEach-Object {
+            $line = [string]$_
+            if ($line -match 'pts_time:([0-9]+(?:\.[0-9]+)?)') {
+                $time = 0.0
+                if ([double]::TryParse($Matches[1], [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$time)) {
+                    if ($time -ge 0 -and $time -le $duration -and $sceneTimes.Count -lt 1200) {
+                        $sceneTimes.Add([Math]::Round($time, 3))
+                    }
+                }
+            }
+        }
+        if ($LASTEXITCODE -ne 0) { throw 'FFmpeg could not scan the source video for scene changes.' }
+
+        Send-WorkerTaskProgress -Path ('/api/worker/highlights/' + $jobId + '/progress') -Progress 88 -Message 'Ranking candidate moments'
+        $result = Invoke-ViceClipsApi -Method 'POST' -Path ('/api/worker/highlights/' + $jobId + '/result') -Body @{
+            duration = $duration
+            sceneTimes = @($sceneTimes.ToArray())
+        }
+        Write-Status ('Visual scan complete. Candidate moments: ' + [string]$result.suggestions)
+    } catch {
+        $message = $_.Exception.Message
+        Write-Status ('Highlight scan failed: ' + $message)
+        try {
+            $null = Invoke-ViceClipsApi -Method 'POST' -Path ('/api/worker/highlights/' + $jobId + '/fail') -Body @{ error = $message }
+        } catch { Write-Status 'Could not report the highlight scan failure.' }
+    } finally {
+        Remove-Item -LiteralPath $jobDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Send-WorkerTaskProgress {
+    param(
+        [Parameter(Mandatory=$true)][string]$Path,
+        [Parameter(Mandatory=$true)][double]$Progress,
+        [Parameter(Mandatory=$true)][string]$Message
+    )
+    try {
+        $null = Invoke-ViceClipsApi -Method 'POST' -Path $Path -Body @{
+            progress = [Math]::Min(99, [Math]::Max(0, $Progress))
+            message = $Message
+        }
+    } catch { Write-Status ('Task progress update failed: ' + $_.Exception.Message) }
+}
+
+function ConvertTo-FfmpegFilterPath([string]$Value) {
+    $result = $Value.Replace('\', '/')
+    $result = $result.Replace(':', '\:')
+    $result = $result.Replace("'", "\'")
+    return $result
+}
+
+function Invoke-ClipJob($Job) {
+    $jobId = [string]$Job.id
+    $jobDir = Join-Path $JobsDir ('clip-' + $jobId)
+    New-Item -ItemType Directory -Force -Path $jobDir | Out-Null
+    $extension = [IO.Path]::GetExtension([string]$Job.sourceFilename).ToLowerInvariant()
+    if ($extension -notin @('.mp4','.webm','.mkv')) { $extension = '.mp4' }
+    $sourcePath = Join-Path $jobDir ('source' + $extension)
+    $outputPath = Join-Path $jobDir 'ViceClips.mp4'
+    try {
+        Write-Status 'Rendering a requested short-form clip locally.'
+        $headers = @{ Authorization = 'Bearer ' + $script:WorkerToken }
+        $sourceUri = $script:ServerUrl.TrimEnd('/') + '/api/worker/clips/' + $jobId + '/source'
+        Invoke-WebRequest -UseBasicParsing -Uri $sourceUri -Method Get -Headers $headers -OutFile $sourcePath -TimeoutSec 1800
+
+        $size = switch ([string]$Job.aspectRatio) {
+            '1:1'  { @(1080,1080) }
+            '16:9' { @(1920,1080) }
+            default { @(1080,1920) }
+        }
+        $width = [int]$size[0]
+        $height = [int]$size[1]
+        if ([string]$Job.layout -eq 'fit') {
+            $videoFilter = "scale=\${width}:\${height}:force_original_aspect_ratio=decrease,pad=\${width}:\${height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1"
+        } else {
+            $videoFilter = "scale=\${width}:\${height}:force_original_aspect_ratio=increase,crop=\${width}:\${height},setsar=1"
+        }
+
+        $overlayText = [string]$Job.overlayText
+        if (-not [string]::IsNullOrWhiteSpace($overlayText)) {
+            $captionPath = Join-Path $jobDir 'overlay.txt'
+            $utf8 = New-Object System.Text.UTF8Encoding($false)
+            [IO.File]::WriteAllText($captionPath, $overlayText, $utf8)
+            $fontPath = Join-Path $env:WINDIR 'Fonts\arialbd.ttf'
+            if (-not (Test-Path -LiteralPath $fontPath)) { $fontPath = Join-Path $env:WINDIR 'Fonts\arial.ttf' }
+            $safeCaption = ConvertTo-FfmpegFilterPath $captionPath
+            $safeFont = ConvertTo-FfmpegFilterPath $fontPath
+            $color = [string]$Job.overlayColor
+            if ($color -notmatch '^#[0-9a-fA-F]{6}$') { $color = '#ffffff' }
+            $ffmpegColor = '0x' + $color.Substring(1)
+            $drawText = "drawtext=fontfile='$safeFont':textfile='$safeCaption':fontcolor=$ffmpegColor:fontsize=54:borderw=3:bordercolor=black:box=1:boxcolor=black@0.42:boxborderw=16:x=(w-text_w)/2:y=h*0.78"
+            $videoFilter += ',' + $drawText
+        }
+
+        $arguments = @(
+            '-hide_banner','-y',
+            '-ss',[string]$Job.start,
+            '-i',$sourcePath,
+            '-t',[string]([double]$Job.end - [double]$Job.start),
+            '-vf',$videoFilter,
+            '-c:v','libx264','-preset','veryfast','-crf','21',
+            '-c:a','aac','-b:a','160k'
+        )
+        if ($Job.audioEnhance -eq $true) { $arguments += @('-af','loudnorm=I=-16:LRA=11:TP=-1.5') }
+        $arguments += @('-movflags','+faststart',$outputPath)
+
+        Send-WorkerTaskProgress -Path ('/api/worker/clips/' + $jobId + '/progress') -Progress 15 -Message 'Preparing video layout'
+        & $FfmpegPath @arguments 2>&1 | ForEach-Object { }
+        if ($LASTEXITCODE -ne 0) { throw 'FFmpeg could not render this clip. Check the source format and available disk space.' }
+        $file = Get-Item -LiteralPath $outputPath -ErrorAction Stop
+        if ($file.Length -lt 12 -or $file.Length -gt 1GB) { throw 'The rendered clip is empty or larger than the 1 GB limit.' }
+        $probe = & $FfprobePath -v error -select_streams v:0 -show_entries stream=codec_type -of default=noprint_wrappers=1:nokey=1 $outputPath 2>&1
+        if ($LASTEXITCODE -ne 0 -or [string]$probe -notmatch 'video') { throw 'FFprobe could not validate the rendered clip.' }
+
+        Send-WorkerTaskProgress -Path ('/api/worker/clips/' + $jobId + '/progress') -Progress 92 -Message 'Uploading finished clip to ViceClips'
+        $uploadUri = $script:ServerUrl.TrimEnd('/') + '/api/worker/clips/' + $jobId + '/file'
+        $uploadHeaders = @{
+            Authorization = 'Bearer ' + $script:WorkerToken
+            'X-ViceClips-Filename' = [Uri]::EscapeDataString('ViceClips-' + $jobId + '.mp4')
+        }
+        $uploaded = Invoke-WebRequest -UseBasicParsing -Uri $uploadUri -Method Put -Headers $uploadHeaders -ContentType 'application/octet-stream' -InFile $outputPath -TimeoutSec 1800
+        if ($uploaded.StatusCode -lt 200 -or $uploaded.StatusCode -ge 300) { throw 'ViceClips did not accept the finished clip.' }
+        Write-Status ('Clip render completed: ' + $jobId)
+    } catch {
+        $message = $_.Exception.Message
+        Write-Status ('Clip render failed: ' + $message)
+        try {
+            $null = Invoke-ViceClipsApi -Method 'POST' -Path ('/api/worker/clips/' + $jobId + '/fail') -Body @{ error = $message }
+        } catch { Write-Status 'Could not report the clip render failure.' }
+    } finally {
+        Remove-Item -LiteralPath $jobDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
 try {
     if (-not $IsWindows -and $env:OS -ne 'Windows_NT') { throw 'This helper is for Windows 10 or Windows 11.' }
     if ([Environment]::Is64BitOperatingSystem -ne $true) { throw 'This helper requires 64-bit Windows.' }
@@ -349,7 +503,11 @@ try {
             $null = Invoke-ViceClipsApi -Method 'POST' -Path '/api/worker/heartbeat'
             $next = Invoke-ViceClipsApi -Method 'GET' -Path '/api/worker/next'
             if ($next.job) {
-                Invoke-DownloadJob $next.job
+                switch ([string]$next.job.jobType) {
+                    'analysis' { Invoke-HighlightScan $next.job }
+                    'clip' { Invoke-ClipJob $next.job }
+                    default { Invoke-DownloadJob $next.job }
+                }
             } else {
                 Start-Sleep -Seconds 3
             }
