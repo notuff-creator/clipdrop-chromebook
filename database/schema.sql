@@ -197,3 +197,13 @@ CREATE TABLE IF NOT EXISTS vc_audit_events (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS vc_audit_events_workspace_idx ON vc_audit_events(workspace_id, created_at DESC);
+
+
+CREATE TABLE IF NOT EXISTS vc_billing_events (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  stripe_event_id TEXT NOT NULL UNIQUE,
+  event_type TEXT NOT NULL,
+  processed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  workspace_id UUID REFERENCES vc_workspaces(id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS vc_billing_events_workspace_idx ON vc_billing_events(workspace_id, processed_at DESC);
