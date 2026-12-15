@@ -1903,6 +1903,7 @@ app.get('/api/worker/next', windowsWorkerApi, (req, res) => {
       voiceoverVolume: Number.isFinite(clip.voiceoverVolume) ? clip.voiceoverVolume : 1,
       transcriptionId: clip.transcriptionId || '',
       captionStyle: clip.captionStyle || 'karaoke',
+      captionFont: clip.captionFont || 'Arial',
       thumbnailText: clip.thumbnailText || ''
     } });
   }
@@ -2185,7 +2186,8 @@ app.get('/api/worker/clips/:id/captions', windowsWorkerApi, (req, res) => {
   res.type('text/plain; charset=utf-8').send(buildAssCaptions(transcript.words, {
     clipStart: clip.start,
     clipEnd: clip.end,
-    style: clip.captionStyle
+    style: clip.captionStyle,
+    fontFamily: clip.captionFont
   }));
 });
 
@@ -3342,7 +3344,9 @@ app.post('/api/clip', privateApi, async (req, res) => {
     }
     const transcriptionId = String(req.body.transcriptionId || '');
     const captionStyle = String(req.body.captionStyle || 'karaoke').toLowerCase();
-    if (!['karaoke', 'bold', 'clean'].includes(captionStyle)) throw new Error('Choose a supported caption style.');
+    if (!['karaoke', 'bold', 'clean', 'gaming', 'podcast', 'neon'].includes(captionStyle)) throw new Error('Choose a supported caption style.');
+    const captionFont = String(req.body.captionFont || 'Arial');
+    if (!['Arial','Arial Black','Verdana','Trebuchet MS','Georgia','Impact'].includes(captionFont)) throw new Error('Choose a supported caption font.');
     const thumbnailText = String(req.body.thumbnailText || '').trim().slice(0, 80);
     if (transcriptionId) {
       const transcript = getWorkspaceRecord(req, transcriptionJobs, transcriptionId);
@@ -3361,7 +3365,7 @@ app.post('/api/clip', privateApi, async (req, res) => {
     const clip = {
       id, dir, sourceId, start, end, duration, aspectRatio, layout, workspaceId:req.workspaceId || 'legacy-shared',
       creditReservationKey, creditsReserved:creditReservation.charged?creditReservation.amount:0,
-      overlayText, overlayColor, audioEnhance, focalX, smartReframe, brollSourceId, brollSourceStart, brollAt, brollDuration, voiceoverAssetId, voiceoverAt, voiceoverVolume, transcriptionId, captionStyle, thumbnailText,
+      overlayText, overlayColor, audioEnhance, focalX, smartReframe, brollSourceId, brollSourceStart, brollAt, brollDuration, voiceoverAssetId, voiceoverAt, voiceoverVolume, transcriptionId, captionStyle, captionFont, thumbnailText,
       status: 'queued', progress: 0,
       message: onlineWindowsWorkers().length
         ? 'Queued for local Windows rendering'
