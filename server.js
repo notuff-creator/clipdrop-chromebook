@@ -1209,6 +1209,327 @@ app.delete('/api/team/members/:userId', privateApi, async (req, res) => {
   }
 });
 
+
+const DEVELOPER_API_SCOPES = [
+  'workspace:read',
+  'jobs:read',
+  'jobs:write',
+  'clips:read',
+  'clips:write',
+  'ai:run',
+  'timeline:export'
+];
+
+async function apiKeyAuth(req, res, next) {
+  const authorization = String(req.get('Authorization') || '');
+  const match = authorization.match(/^Bearer (vc_live_[A-Za-z0-9_-]{32,})$/);
+  if (!match) return res.status(401).json({ error: 'Send a ViceClips API key in the Authorization: Bearer header.' });
+  const pool = getPool();
+  if (!pool) return res.status(503).json({ error: 'The API key database is not configured.' });
+  try {
+    const tokenHash = crypto.createHash('sha256').update(match[1]).digest();
+    const result = await pool.query(
+      'SELECT id, workspace_id, created_by, scopes FROM vc_api_keys WHERE token_hash = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now()) LIMIT 1',
+      [tokenHash]
+    );
+    if (!result.rows.length) return res.status(401).json({ error: 'This API key is invalid, revoked or expired.' });
+    const key = result.rows[0];
+    req.apiKeyId = key.id;
+    req.workspaceId = key.workspace_id;
+    req.userId = key.created_by;
+    req.apiKeyScopes = Array.isArray(key.scopes) ? key.scopes : [];
+    pool.query('UPDATE vc_api_keys SET last_used_at = now() WHERE id = $1', [key.id]).catch(() => {});
+    return next();
+  } catch (error) {
+    console.error('[api-keys] authentication failed:', error.message);
+    return res.status(503).json({ error: 'API key verification is temporarily unavailable.' });
+  }
+}
+
+function requireApiScope(req, scope) {
+  return Array.isArray(req.apiKeyScopes) && req.apiKeyScopes.includes(scope);
+}
+
+app.get('/api/developer/keys', privateApi, async (req, res) => {
+  if (!req.userId || !req.workspaceId || req.workspaceId === 'legacy-shared') {
+    return res.status(403).json({ error: 'Sign in with a personal account to manage API keys.' });
+  }
+  try {
+    const result = await getPool().query(
+      'SELECT id,label,key_prefix,scopes,expires_at,last_used_at,created_at FROM vc_api_keys WHERE workspace_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC',
+      [req.workspaceId]
+    );
+    res.json({ keys: result.rows, endpoint: '/mcp', protocolVersion: '2026-07-28' });
+  } catch (error) { apiError(res,error,503); }
+});
+
+app.post('/api/developer/keys', privateApi, async (req, res) => {
+  if (!req.userId || !req.workspaceId || req.workspaceId === 'legacy-shared') {
+    return res.status(403).json({ error: 'Sign in with a personal account to create API keys.' });
+  }
+  try {
+    const label = String(req.body.label || 'ViceClips integration').trim().slice(0,60);
+    const requested = Array.isArray(req.body.scopes) ? req.body.scopes : ['workspace:read','jobs:read','clips:read'];
+    const scopes = [...new Set(requested.map(scope=>String(scope)))];
+    if (!scopes.length || scopes.some(scope=>!DEVELOPER_API_SCOPES.includes(scope))) {
+      throw new Error('Choose one or more supported API permissions.');
+    }
+    const expiryDays = Number(req.body.expiryDays || 90);
+    if (![7,30,90,365].includes(expiryDays)) throw new Error('Choose an API key expiry of 7, 30, 90 or 365 days.');
+    const pool = getPool();
+    const count = await pool.query(
+      'SELECT count(*)::int AS count FROM vc_api_keys WHERE workspace_id = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now())',
+      [req.workspaceId]
+    );
+    if (count.rows[0].count >= 10) throw new Error('This workspace has reached the limit of 10 active API keys. Revoke an unused key first.');
+    const token = 'vc_live_' + crypto.randomBytes(36).toString('base64url');
+    const tokenHash = crypto.createHash('sha256').update(token).digest();
+    const prefix = token.slice(0,16);
+    const expiresAt = new Date(Date.now() + expiryDays*24*60*60*1000);
+    const result = await pool.query(
+      'INSERT INTO vc_api_keys (workspace_id,created_by,label,key_prefix,token_hash,scopes,expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id,label,key_prefix,scopes,expires_at,created_at',
+      [req.workspaceId,req.userId,label || 'ViceClips integration',prefix,tokenHash,scopes,expiresAt]
+    );
+    res.status(201).json({
+      key: result.rows[0],
+      token,
+      message: 'Copy this key now. It is only shown once and cannot be recovered later.'
+    });
+  } catch (error) { apiError(res,error,400); }
+});
+
+app.delete('/api/developer/keys/:id', privateApi, async (req, res) => {
+  if (!req.userId || !req.workspaceId || req.workspaceId === 'legacy-shared') {
+    return res.status(403).json({ error: 'Sign in with a personal account to revoke API keys.' });
+  }
+  try {
+    const result = await getPool().query(
+      'UPDATE vc_api_keys SET revoked_at = now() WHERE id = $1 AND workspace_id = $2 AND revoked_at IS NULL RETURNING id',
+      [req.params.id,req.workspaceId]
+    );
+    if (!result.rows.length) return res.status(404).json({ error: 'Active API key not found in this workspace.' });
+    res.status(204).end();
+  } catch (error) { apiError(res,error,503); }
+});
+
+app.get('/api/v1/workspace', apiKeyAuth, async (req, res) => {
+  if (!requireApiScope(req,'workspace:read')) return res.status(403).json({ error: 'API key needs workspace:read permission.' });
+  try {
+    const result = await getPool().query(
+      'SELECT w.id,w.name,w.slug,m.role FROM vc_workspaces w JOIN vc_workspace_members m ON m.workspace_id = w.id WHERE w.id = $1 AND m.user_id = $2 LIMIT 1',
+      [req.workspaceId,req.userId]
+    );
+    if (!result.rows.length) return res.status(404).json({ error: 'Workspace membership not found for this API key.' });
+    res.json({ workspace: result.rows[0] });
+  } catch (error) { apiError(res,error,503); }
+});
+
+app.get('/api/v1/jobs', apiKeyAuth, (req, res) => {
+  if (!requireApiScope(req,'jobs:read')) return res.status(403).json({ error: 'API key needs jobs:read permission.' });
+  const limit = Math.min(100,Math.max(1,Number(req.query.limit)||25));
+  const jobsList = [...jobs.values()]
+    .filter(item=>workspaceMatches(req,item))
+    .sort((a,b)=>(b.createdAt||0)-(a.createdAt||0))
+    .slice(0,limit)
+    .map(item=>({id:item.id,status:item.status,progress:item.progress||0,title:item.title||item.filename||'',createdAt:item.createdAt}));
+  res.json({jobs:jobsList});
+});
+
+app.get('/api/v1/clips', apiKeyAuth, (req, res) => {
+  if (!requireApiScope(req,'clips:read')) return res.status(403).json({ error: 'API key needs clips:read permission.' });
+  const list = [...clips.values()]
+    .filter(item=>workspaceMatches(req,item))
+    .sort((a,b)=>(b.createdAt||0)-(a.createdAt||0))
+    .slice(0,100)
+    .map(item=>({id:item.id,status:item.status,progress:item.progress||0,filename:item.filename||'',aspectRatio:item.aspectRatio||'9:16',thumbnailReady:!!item.thumbnailPath,createdAt:item.createdAt}));
+  res.json({clips:list});
+});
+
+const MCP_PROTOCOL_VERSION = '2026-07-28';
+const MCP_TOOLS = [
+  {
+    name:'viceclips_get_workspace',
+    description:'Get the API key workspace name, slug and membership role.',
+    inputSchema:{type:'object',properties:{},additionalProperties:false},
+    scope:'workspace:read'
+  },
+  {
+    name:'viceclips_list_recent_jobs',
+    description:'List recent download/import jobs in this workspace.',
+    inputSchema:{type:'object',properties:{limit:{type:'integer',minimum:1,maximum:100,description:'Maximum number of recent jobs.'}},additionalProperties:false},
+    scope:'jobs:read'
+  },
+  {
+    name:'viceclips_get_job_status',
+    description:'Get the current status and progress for a source job ID in this workspace.',
+    inputSchema:{type:'object',properties:{jobId:{type:'string',minLength:1}},required:['jobId'],additionalProperties:false},
+    scope:'jobs:read'
+  },
+  {
+    name:'viceclips_list_clips',
+    description:'List rendered clips in this workspace.',
+    inputSchema:{type:'object',properties:{limit:{type:'integer',minimum:1,maximum:100}},additionalProperties:false},
+    scope:'clips:read'
+  },
+  {
+    name:'viceclips_submit_video_download',
+    description:'Queue a video URL for download on the paired Windows worker. The caller must confirm they own the video or have permission to process it.',
+    inputSchema:{type:'object',properties:{url:{type:'string'},rightsConfirmed:{type:'boolean'},quality:{type:'string',enum:['best','1080','720','480']},format:{type:'string',enum:['mp4','mkv','webm']}},required:['url','rightsConfirmed'],additionalProperties:false},
+    scope:'jobs:write'
+  },
+  {
+    name:'viceclips_render_clip',
+    description:'Queue a clip render from a source video already imported into this workspace.',
+    inputSchema:{type:'object',properties:{sourceId:{type:'string'},start:{type:'number',minimum:0},end:{type:'number',minimum:1},aspectRatio:{type:'string',enum:['9:16','1:1','16:9']},layout:{type:'string',enum:['fill','fit']},transcriptionId:{type:'string'},captionStyle:{type:'string',enum:['karaoke','gaming','podcast','neon','bold','clean']},smartReframe:{type:'boolean'}},required:['sourceId','start','end'],additionalProperties:false},
+    scope:'clips:write'
+  },
+  {
+    name:'viceclips_export_editing_timeline',
+    description:'Generate an FCPXML project timeline for a completed clip ID. Source media needs to be relinked in the target editor.',
+    inputSchema:{type:'object',properties:{clipId:{type:'string'}},required:['clipId'],additionalProperties:false},
+    scope:'timeline:export'
+  }
+];
+
+function mcpRpcError(id, code, message) {
+  return {jsonrpc:'2.0',id:id===undefined?null:id,error:{code,message}};
+}
+
+async function executeMcpTool(req, name, args) {
+  const toolsByName = new Map(MCP_TOOLS.map(tool=>[tool.name,tool]));
+  const definition = toolsByName.get(name);
+  if (!definition) throw Object.assign(new Error('Unknown ViceClips tool: '+name),{code:-32601});
+  if (!requireApiScope(req,definition.scope)) throw Object.assign(new Error('API key needs the '+definition.scope+' permission.'),{code:-32003});
+  switch(name) {
+    case 'viceclips_get_workspace': {
+      const result = await getPool().query(
+        'SELECT w.id,w.name,w.slug,m.role FROM vc_workspaces w JOIN vc_workspace_members m ON m.workspace_id=w.id WHERE w.id=$1 AND m.user_id=$2 LIMIT 1',
+        [req.workspaceId,req.userId]
+      );
+      if (!result.rows.length) throw Object.assign(new Error('Workspace membership not found.'),{code:-32004});
+      return result.rows[0];
+    }
+    case 'viceclips_list_recent_jobs': {
+      const limit = Math.min(100,Math.max(1,Number(args.limit)||25));
+      return [...jobs.values()].filter(item=>workspaceMatches(req,item))
+        .sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)).slice(0,limit)
+        .map(item=>({id:item.id,status:item.status,progress:item.progress||0,title:item.title||item.filename||'',createdAt:item.createdAt}));
+    }
+    case 'viceclips_get_job_status': {
+      const job = getWorkspaceRecord(req,jobs,String(args.jobId||''));
+      if (!job) throw Object.assign(new Error('Source job not found in this workspace.'),{code:-32004});
+      return publicJob(job);
+    }
+    case 'viceclips_list_clips': {
+      const limit = Math.min(100,Math.max(1,Number(args.limit)||25));
+      return [...clips.values()].filter(item=>workspaceMatches(req,item))
+        .sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)).slice(0,limit)
+        .map(item=>({id:item.id,status:item.status,progress:item.progress||0,filename:item.filename||'',aspectRatio:item.aspectRatio||'9:16',thumbnailReady:!!item.thumbnailPath,createdAt:item.createdAt}));
+    }
+    case 'viceclips_submit_video_download': {
+      if (args.rightsConfirmed !== true) throw Object.assign(new Error('Confirm that you own this video or have permission to download and process it.'),{code:-32602});
+      const url = await validateMediaUrl(String(args.url||'').trim());
+      if (!onlineWindowsWorkers().length) throw Object.assign(new Error('The owner Windows worker is offline. The download cannot start yet.'),{code:-32005});
+      const quality = String(args.quality||'best');
+      const format = String(args.format||'mp4').toLowerCase();
+      if (!QUALITY[quality] || !VIDEO_EXT.includes(format)) throw Object.assign(new Error('Unsupported quality or output format.'),{code:-32602});
+      const id=crypto.randomUUID(),dir=path.join(ROOT,id);
+      await fsp.mkdir(dir,{recursive:true});
+      const job={id,dir,url,mode:'video',audioOnly:false,quality,format,audioQuality:'best',options:{embedMetadata:true,embedThumbnail:true,embedChapters:false,writeSubtitles:false,sponsorBlock:false},engine:'windows',status:'queued',progress:0,title:'Preparing source',message:'Waiting for Windows helper',createdAt:Date.now(),workspaceId:req.workspaceId};
+      jobs.set(id,job);
+      return {id,status:job.status,message:job.message};
+    }
+    case 'viceclips_render_clip': {
+      if (!requireApiScope(req,'clips:write')) throw Object.assign(new Error('API key needs clips:write permission.'),{code:-32003});
+      const sourceId=String(args.sourceId||'');
+      const source=getWorkspaceRecord(req,jobs,sourceId);
+      const start=Number(args.start),end=Number(args.end),duration=end-start;
+      if(!source||source.status!=='completed'||!source.filePath||source.audioOnly) throw Object.assign(new Error('Completed source video not found in this workspace.'),{code:-32602});
+      if(!Number.isFinite(start)||!Number.isFinite(end)||start<0||duration<1||duration>180||end>Number(source.duration||24*60*60)) throw Object.assign(new Error('Choose a valid clip range between 1 and 180 seconds.'),{code:-32602});
+      const aspectRatio=String(args.aspectRatio||'9:16');
+      if(!['9:16','1:1','16:9'].includes(aspectRatio)) throw Object.assign(new Error('Invalid aspect ratio.'),{code:-32602});
+      const transcriptionId=String(args.transcriptionId||'');
+      if(transcriptionId){
+        const transcription=getWorkspaceRecord(req,transcriptionJobs,transcriptionId);
+        if(!transcription||transcription.status!=='completed'||transcription.sourceId!==sourceId) throw Object.assign(new Error('Completed transcript for this source not found.'),{code:-32602});
+      }
+      const id=crypto.randomUUID(),dir=path.join(ROOT,'clip-'+id);
+      await fsp.mkdir(dir,{recursive:true});
+      const clip={id,dir,sourceId,start,end,duration,aspectRatio,layout:args.layout==='fit'?'fit':'fill',workspaceId:req.workspaceId,overlayText:'',overlayColor:'#ffffff',audioEnhance:false,focalX:50,smartReframe:args.smartReframe===true,brollSourceId:'',brollSourceStart:0,brollAt:0,brollDuration:0,voiceoverAssetId:'',voiceoverAt:0,voiceoverVolume:1,transcriptionId,captionStyle:String(args.captionStyle||'karaoke'),status:'queued',progress:0,message:onlineWindowsWorkers().length?'Queued for local Windows rendering':'Waiting for the Windows host to reconnect',createdAt:Date.now(),filename:'ViceClips-'+id+'.mp4'};
+      clips.set(id,clip);
+      return {id,status:clip.status,message:clip.message};
+    }
+    case 'viceclips_export_editing_timeline': {
+      const clip=getWorkspaceRecord(req,clips,String(args.clipId||''));
+      if(!clip||clip.status!=='completed'||!clip.filePath) throw Object.assign(new Error('Completed clip not found in this workspace.'),{code:-32602});
+      const source=getWorkspaceRecord(req,jobs,clip.sourceId);
+      if(!source) throw Object.assign(new Error('Original video source has expired.'),{code:-32004});
+      const broll=clip.brollSourceId?getWorkspaceRecord(req,jobs,clip.brollSourceId):null;
+      const voice=clip.voiceoverAssetId?getWorkspaceRecord(req,voiceoverAssets,clip.voiceoverAssetId):null;
+      return buildFcpxml(clip,source,broll,voice);
+    }
+    default: throw Object.assign(new Error('Tool not implemented.'),{code:-32601});
+  }
+}
+
+app.post('/mcp', apiKeyAuth, async (req, res) => {
+  const origin=String(req.get('Origin')||'');
+  if(origin){
+    const allowed=new Set([String(process.env.VICECLIPS_MCP_ALLOWED_ORIGINS||'').split(',').map(x=>x.trim()).filter(Boolean)]);
+    let sameOrigin='';
+    try { sameOrigin=(req.protocol||'https')+'://'+String(req.get('host')||''); } catch {}
+    if(origin!=='null' && !allowed.has(origin) && origin!==sameOrigin) return res.status(403).json(mcpRpcError(null,-32000,'Origin is not allowed for the ViceClips MCP endpoint.'));
+    if(origin==='null') return res.status(403).json(mcpRpcError(null,-32000,'Opaque origins are not allowed.'));
+  }
+  const protocol=String(req.get('MCP-Protocol-Version')||'');
+  if(protocol!==MCP_PROTOCOL_VERSION) return res.status(400).json(mcpRpcError(req.body&&req.body.id||null,-32600,'Unsupported or missing MCP-Protocol-Version. Supported version: '+MCP_PROTOCOL_VERSION+'.'));
+  const request=req.body||{};
+  if(request.jsonrpc!=='2.0'||typeof request.method!=='string') return res.status(400).json(mcpRpcError(request.id,-32600,'Invalid JSON-RPC request.'));
+  if(String(req.get('Mcp-Method')||'')!==request.method) return res.status(400).json(mcpRpcError(request.id,-32600,'Mcp-Method header must match the JSON-RPC method.'));
+  if(request.method==='tools/call' && String(req.get('Mcp-Name')||'')!==String(request.params&&request.params.name||'')) {
+    return res.status(400).json(mcpRpcError(request.id,-32600,'Mcp-Name header must match params.name.'));
+  }
+  if(!Object.prototype.hasOwnProperty.call(request,'id')) return res.status(202).end();
+  try {
+    let result;
+    switch(request.method){
+      case 'initialize':
+        result={
+          protocolVersion:MCP_PROTOCOL_VERSION,
+          capabilities:{tools:{listChanged:false}},
+          serverInfo:{name:'ViceClips',version:'1.0.0'},
+          instructions:'ViceClips can manage workspace jobs and local clip renders. All tools operate only inside the API key workspace and require scoped permissions.'
+        };
+        break;
+      case 'ping':
+        result={};
+        break;
+      case 'tools/list':
+        result={tools:MCP_TOOLS.map(({scope,...tool})=>tool)};
+        break;
+      case 'tools/call': {
+        const name=String(request.params&&request.params.name||'');
+        const args=request.params&&request.params.arguments&&typeof request.params.arguments==='object'?request.params.arguments:{};
+        try {
+          const data=await executeMcpTool(req,name,args);
+          const textValue=typeof data==='string'?data:JSON.stringify(data,null,2);
+          result={content:[{type:'text',text:textValue}],structuredContent:data,isError:false};
+        } catch(error) {
+          result={content:[{type:'text',text:String(error.message||'MCP tool failed.')}],isError:true};
+        }
+        break;
+      }
+      default:
+        return res.status(404).json(mcpRpcError(request.id,-32601,'Method not found: '+request.method));
+    }
+    res.setHeader('MCP-Protocol-Version',MCP_PROTOCOL_VERSION);
+    res.setHeader('Cache-Control','no-store');
+    res.status(200).type('application/json').json({jsonrpc:'2.0',id:request.id,result});
+  } catch(error) {
+    res.status(500).json(mcpRpcError(request.id,-32603,'ViceClips MCP internal error.'));
+  }
+});
+
 app.delete('/api/accounts/session', privateApi, async (req, res) => {
   const pool = getPool();
   if (pool && req.userId) {
