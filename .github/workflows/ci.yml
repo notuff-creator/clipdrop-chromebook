@@ -46,6 +46,7 @@ jobs:
             -e PORT=10000 \
             -e VICECLIPS_PRIVATE_ACCESS_TOKEN=ci-smoke-token-012345678901234567890123456789 \
             -e VICECLIPS_GUEST_ACCESS_CODE=ci-guest-access-code-2026-only \
+            -e VICECLIPS_WINDOWS_WORKER_TOKEN=ci-windows-worker-token-0123456789abcdef0123456789 \
             viceclips-private:test
           cleanup() { docker logs viceclips-smoke || true; docker rm -f viceclips-smoke >/dev/null 2>&1 || true; }
           trap cleanup EXIT
@@ -89,7 +90,8 @@ jobs:
           session_cookie=$(node -e "const fs=require('fs'); const line=fs.readFileSync('/tmp/viceclips-login.headers','utf8').split(/\\r?\\n/).find(x=>/^set-cookie: viceclips_session=/i.test(x)); if(!line) process.exit(1); process.stdout.write(line.slice(line.indexOf(':')+1).trim().split(';')[0])")
           test -n "$session_cookie"
 
-          # Exercise a real Chromebook-style chunked file import and FFmpeg vertical render inside the production container.
+          # Exercise a Chromebook-style upload, then simulate the authenticated Windows worker
+          # fetching the source, rendering a vertical MP4 locally, and uploading the result.
           docker exec viceclips-smoke ffmpeg -hide_banner -loglevel error \
             -f lavfi -i testsrc=size=320x240:rate=24 \
             -f lavfi -i sine=frequency=1000:sample_rate=48000 \
@@ -113,29 +115,39 @@ jobs:
           uploaded_job_id=$(node -e "const d=require('/tmp/viceclips-upload-complete.json'); if(d.status!=='completed'||!d.id) process.exit(1); process.stdout.write(d.id)")
           curl --silent --show-error --fail -H "Cookie: $session_cookie" -H 'Content-Type: application/json' \
             -X POST http://127.0.0.1:10000/api/clip \
-            --data "{\"sourceId\":\"$uploaded_job_id\",\"start\":0,\"end\":2}" \
+            --data "{\"sourceId\":\"$uploaded_job_id\",\"start\":0,\"end\":2,\"aspectRatio\":\"9:16\",\"layout\":\"fill\"}" \
             --output /tmp/viceclips-upload-clip.json
           clip_id=$(node -e "const d=require('/tmp/viceclips-upload-clip.json'); if(!d.id) process.exit(1); process.stdout.write(d.id)")
-          clip_completed=0
-          for attempt in $(seq 1 30); do
-            curl --silent --show-error --fail -H "Cookie: $session_cookie" \
-              "http://127.0.0.1:10000/api/clip/$clip_id" --output /tmp/viceclips-upload-clip-state.json
-            clip_state=$(node -e "const d=require('/tmp/viceclips-upload-clip-state.json'); process.stdout.write(d.status||'unknown')")
-            if [ "$clip_state" = "completed" ]; then
-              clip_completed=1
-              break
-            fi
-            if [ "$clip_state" = "failed" ]; then
-              node -e "const d=require('/tmp/viceclips-upload-clip-state.json'); console.error(d.error||'Uploaded video clip render failed')"
-              exit 1
-            fi
-            sleep 1
-          done
-          test "$clip_completed" = "1"
+          worker_token='ci-windows-worker-token-0123456789abcdef0123456789'
+          curl --silent --show-error --fail -X POST -H "Authorization: Bearer $worker_token" \
+            http://127.0.0.1:10000/api/worker/heartbeat --output /tmp/viceclips-worker-heartbeat.json
+          curl --silent --show-error --fail -H "Authorization: Bearer $worker_token" \
+            http://127.0.0.1:10000/api/worker/next --output /tmp/viceclips-worker-next.json
+          worker_job_type=$(node -e "const d=require('/tmp/viceclips-worker-next.json'); if(!d.job)process.exit(1);process.stdout.write(d.job.jobType)")
+          test "$worker_job_type" = "clip"
+          curl --silent --show-error --fail -H "Authorization: Bearer $worker_token" \
+            "http://127.0.0.1:10000/api/worker/clips/$clip_id/source" --output /tmp/viceclips-worker-source.mp4
+          docker cp /tmp/viceclips-worker-source.mp4 viceclips-smoke:/tmp/viceclips-worker-source.mp4
+          docker exec viceclips-smoke ffmpeg -hide_banner -loglevel error -y \
+            -i /tmp/viceclips-worker-source.mp4 \
+            -vf 'scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1' \
+            -c:v libx264 -preset veryfast -crf 21 -c:a aac -b:a 160k -movflags +faststart \
+            /tmp/viceclips-worker-rendered.mp4
+          docker cp viceclips-smoke:/tmp/viceclips-worker-rendered.mp4 /tmp/viceclips-worker-rendered.mp4
+          curl --silent --show-error --fail -X PUT \
+            -H "Authorization: Bearer $worker_token" \
+            -H 'Content-Type: application/octet-stream' \
+            --data-binary @/tmp/viceclips-worker-rendered.mp4 \
+            "http://127.0.0.1:10000/api/worker/clips/$clip_id/file" \
+            --output /tmp/viceclips-worker-upload.json
+          curl --silent --show-error --fail -H "Cookie: $session_cookie" \
+            "http://127.0.0.1:10000/api/clip/$clip_id" --output /tmp/viceclips-upload-clip-state.json
+          clip_state=$(node -e "const d=require('/tmp/viceclips-upload-clip-state.json');process.stdout.write(d.status||'unknown')")
+          test "$clip_state" = "completed"
           curl --silent --show-error --fail -H "Cookie: $session_cookie" -H 'Content-Type: application/json' \
             -X POST "http://127.0.0.1:10000/api/clip/$clip_id/file-ticket" \
             --output /tmp/viceclips-upload-clip-ticket.json
-          clip_file_url=$(node -e "const d=require('/tmp/viceclips-upload-clip-ticket.json'); if(!d.url) process.exit(1); process.stdout.write(d.url)")
+          clip_file_url=$(node -e "const d=require('/tmp/viceclips-upload-clip-ticket.json');if(!d.url)process.exit(1);process.stdout.write(d.url)")
           curl --silent --show-error --fail "http://127.0.0.1:10000$clip_file_url" --output /tmp/viceclips-upload-rendered.mp4
           test -s /tmp/viceclips-upload-rendered.mp4
           docker cp /tmp/viceclips-upload-rendered.mp4 viceclips-smoke:/tmp/viceclips-upload-rendered.mp4
@@ -143,7 +155,7 @@ jobs:
           printf '%s' "$upload_probe" | grep -q '"codec_name"'
           printf '%s' "$upload_probe" | grep -q '"width": 1080'
           printf '%s' "$upload_probe" | grep -q '"height": 1920'
-          echo "Chromebook chunked upload, FFprobe validation, Clip Studio source registration, FFmpeg render and final MP4 verification passed."
+          echo "Chunked upload, authenticated worker download, local FFmpeg render, MP4 upload and final file retrieval passed."
           download_status=$(curl --silent --show-error --output /tmp/viceclips-youtube-job.json --write-out '%{http_code}' \
             -H "Cookie: $session_cookie" -H 'Content-Type: application/json' \
             -X POST http://127.0.0.1:10000/api/download \
