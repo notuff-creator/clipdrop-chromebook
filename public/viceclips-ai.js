@@ -151,6 +151,7 @@
 
   async function sourceChanged() {
     const sourceId=$('vcAiSource').value;
+    refreshBrollSources();
     activeTranscript=null;activeTranscriptionId='';activeAnalysisId='';lastSuggestions=[];
     $('vcAiTranscriptText').innerHTML='<div class="vc-empty">Checking for an existing transcript…</div>';
     $('vcAiWordCount').textContent='LOADING';
