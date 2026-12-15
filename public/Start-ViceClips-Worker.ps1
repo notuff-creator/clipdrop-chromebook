@@ -639,7 +639,7 @@ function Invoke-ClipJob($Job) {
                     }
                     $filterParts.Add("[" + $voiceoverInputIndex + ":a]adelay=" + $voiceoverAtText + "|" + $voiceoverAtText + ",volume=" + $volumeText + "[voiceaudio]")
                     if ($Job.audioEnhance -eq $true) {
-                        $filterParts.Add('[mainaudio][voiceaudio]amix=inputs=2:duration=first:dropout_transition=2, loudnorm=I=-16:LRA=11:TP=-1.5[aout]')
+                        $filterParts.Add('[mainaudio][voiceaudio]amix=inputs=2:duration=first:dropout_transition=2,loudnorm=I=-16:LRA=11:TP=-1.5[aout]')
                     } else {
                         $filterParts.Add('[mainaudio][voiceaudio]amix=inputs=2:duration=first:dropout_transition=2[aout]')
                     }
@@ -700,7 +700,7 @@ function Invoke-ClipJob($Job) {
             & $FfmpegPath -hide_banner -loglevel error -y -ss $thumbnailTimeText -i $outputPath -frames:v 1 -vf $thumbnailFilter -q:v 2 -update 1 $thumbnailPath 2>&1 | ForEach-Object { }
             if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $thumbnailPath) -and (Get-Item -LiteralPath $thumbnailPath).Length -gt 128) {
                 $thumbnailUri = $script:ServerUrl.TrimEnd('/') + '/api/worker/clips/' + $jobId + '/thumbnail'
-                Invoke-WebRequest -UseBasicParsing -Uri $thumbnailUri -Method Put -Headers $uploadHeaders -ContentType 'image/jpeg' -InFile $thumbnailPath -TimeoutSec 180
+                Invoke-WebRequest -UseBasicParsing -Uri $thumbnailUri -Method Put -Headers $headers -ContentType 'image/jpeg' -InFile $thumbnailPath -TimeoutSec 180
                 Write-Status 'Generated a share-ready clip thumbnail.'
             } else {
                 Write-Status 'Thumbnail extraction failed; the finished MP4 will still be uploaded.'
