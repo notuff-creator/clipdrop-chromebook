@@ -2857,6 +2857,73 @@ app.get('/api/ai-highlights/:id', privateApi, (req, res) => {
 
 
 
+
+app.get('/api/brand-kit', privateApi, async (req, res) => {
+  if (!req.userId || !req.workspaceId || req.workspaceId === 'legacy-shared') {
+    return res.status(403).json({ error: 'Sign in to a personal workspace to sync your brand kit across devices.' });
+  }
+  const pool=getPool();
+  if(!pool)return res.status(503).json({error:'Workspace brand kits need DATABASE_URL.'});
+  try{
+    const result=await pool.query(
+      'SELECT id, name, primary_color, accent_color, font_family, caption_preset, overlay_settings, updated_at FROM vc_brand_kits WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1',
+      [req.workspaceId]
+    );
+    if(!result.rows.length)return res.json({kit:null});
+    const row=result.rows[0], settings=row.overlay_settings||{};
+    res.setHeader('Cache-Control','private, no-store');
+    res.json({kit:{
+      id:row.id,
+      name:String(settings.channelName||''),
+      tagline:String(settings.tagline||''),
+      defaultOverlay:String(settings.defaultOverlay||''),
+      color:row.accent_color||'#FFFFFF',
+      template:String(settings.template||'custom'),
+      captionStyle:row.caption_preset||'karaoke',
+      fontFamily:row.font_family||'Arial',
+      updatedAt:row.updated_at
+    }});
+  }catch(error){apiError(res,error,503);}
+});
+
+app.put('/api/brand-kit', privateApi, async (req,res)=>{
+  if(!req.userId||!req.workspaceId||req.workspaceId==='legacy-shared'){
+    return res.status(403).json({error:'Sign in to a personal workspace to sync your brand kit across devices.'});
+  }
+  if(req.workspaceRole==='viewer')return res.status(403).json({error:'Viewer access cannot change the workspace brand kit.'});
+  const pool=getPool();
+  if(!pool)return res.status(503).json({error:'Workspace brand kits need DATABASE_URL.'});
+  try{
+    const channelName=String(req.body.name||'').trim().slice(0,48);
+    const tagline=String(req.body.tagline||'').trim().slice(0,80);
+    const defaultOverlay=String(req.body.defaultOverlay||'').trim().slice(0,100);
+    const color=String(req.body.color||'#FFFFFF');
+    const template=String(req.body.template||'custom');
+    const captionStyle=String(req.body.captionStyle||'karaoke');
+    const fontFamily=String(req.body.fontFamily||'Arial').slice(0,60);
+    if(!/^#[0-9a-f]{6}$/i.test(color))throw new Error('Choose a valid brand color.');
+    if(!['gaming','podcast','neon','clean','custom'].includes(template))throw new Error('Choose a supported brand template.');
+    if(!['gaming','podcast','neon','karaoke','bold','clean'].includes(captionStyle))throw new Error('Choose a supported caption preset.');
+    const settings={channelName,tagline,defaultOverlay,template};
+    const existing=await pool.query('SELECT id FROM vc_brand_kits WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1',[req.workspaceId]);
+    let result;
+    if(existing.rows.length){
+      result=await pool.query(
+        'UPDATE vc_brand_kits SET name=$1, primary_color=$2, accent_color=$3, font_family=$4, caption_preset=$5, overlay_settings=$6::jsonb, updated_at=now() WHERE id=$7 AND workspace_id=$8 RETURNING id, updated_at',
+        ['Default','#FFFFFF',color,fontFamily,captionStyle,JSON.stringify(settings),existing.rows[0].id,req.workspaceId]
+      );
+    }else{
+      result=await pool.query(
+        'INSERT INTO vc_brand_kits (workspace_id,name,primary_color,accent_color,font_family,caption_preset,overlay_settings) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb) RETURNING id,updated_at',
+        [req.workspaceId,'Default','#FFFFFF',color,fontFamily,captionStyle,JSON.stringify(settings)]
+      );
+    }
+    res.json({ok:true,kit:{
+      id:result.rows[0].id,name:channelName,tagline,defaultOverlay,color,template,captionStyle,fontFamily,updatedAt:result.rows[0].updated_at
+    }});
+  }catch(error){apiError(res,error,400);}
+});
+
 const CALENDAR_PLATFORMS = new Set(['TikTok','YouTube Shorts','Instagram Reels','Facebook Reels','LinkedIn','X']);
 
 app.get('/api/calendar/posts', privateApi, async (req, res) => {
