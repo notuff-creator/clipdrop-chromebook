@@ -32,7 +32,7 @@
     if ($('crumb')) $('crumb').textContent = title;
     if (name === 'highlights') refreshSourceOptions();
     if (name === 'brand') loadBrandKit();
-    if (name === 'social') loadSocialSourceOptions();
+    if (name === 'social') { loadSocialSourceOptions(); renderCalendar(); }
   }
 
   function clearExtra() {
@@ -118,7 +118,14 @@
           '<button class="vc-action secondary" id="vcGenerateHooks" type="button">Draft 3 hook ideas</button>' +
           '<div class="vc-hook-list" id="vcHookList" style="margin-top:12px"><div class="vc-empty">Describe your clip to draft different openings.</div></div>' +
         '</section>' +
-        '<p class="vc-footer-note">Direct posting, OAuth account connections, scheduling calendars and platform analytics are not connected in this version. This page prepares copy for manual publishing.</p>' +
+        '<section class="vc-panel vc-calendar-panel" style="margin-top:16px"><div class="vc-inline" style="justify-content:space-between"><div><h2>Content Calendar</h2><p>Plan your next posts and keep a publishing checklist in one place.</p></div><span class="vc-extra-tag">LOCAL PLANNER</span></div>' +
+          '<div class="vc-calendar-form"><div class="vc-field"><label for="vcCalendarPlatform">PLATFORM</label><select id="vcCalendarPlatform"><option>TikTok</option><option>YouTube Shorts</option><option>Instagram Reels</option><option>Facebook Reels</option><option>LinkedIn</option><option>X</option></select></div>' +
+          '<div class="vc-field"><label for="vcCalendarDate">SCHEDULED DATE & TIME</label><input id="vcCalendarDate" type="datetime-local"></div></div>' +
+          '<div class="vc-field"><label for="vcCalendarCaption">POST CAPTION</label><textarea id="vcCalendarCaption" maxlength="2200" placeholder="Paste your final caption, description and hashtags."></textarea></div>' +
+          '<div class="vc-inline"><button class="vc-action" id="vcCalendarSave" type="button">Add to calendar</button><button class="vc-action secondary" id="vcCalendarUsePack" type="button">Use generated post pack</button></div>' +
+          '<div class="vc-status-line" id="vcCalendarStatus" role="status"></div><div class="vc-calendar-list" id="vcCalendarList"><div class="vc-empty">Your planned posts will appear here.</div></div>' +
+        '</section>' +
+        '<p class="vc-footer-note">The calendar stores a local publishing plan in this browser. It does not automatically publish, connect social accounts or fetch platform analytics; those require platform-specific OAuth approval and a backend publishing service.</p>' +
       '</section>'
     );
   }
@@ -380,6 +387,87 @@
     $('vcSocialStatus').textContent = 'Post pack drafted for ' + platform + '. Edit it before publishing.';
   }
 
+
+  const CALENDAR_KEY = 'vc-social-calendar-v1';
+
+  function getCalendarItems() {
+    return safeJson(localStorage.getItem(CALENDAR_KEY) || '[]', []).filter(item => item && item.id && item.scheduledAt);
+  }
+
+  function renderCalendar() {
+    const root = $('vcCalendarList');
+    if (!root) return;
+    const items = getCalendarItems().sort((a,b) => new Date(a.scheduledAt) - new Date(b.scheduledAt));
+    root.innerHTML = '';
+    if (!items.length) {
+      root.innerHTML = '<div class="vc-empty">Your planned posts will appear here.</div>';
+      return;
+    }
+    items.forEach(item => {
+      const card = document.createElement('article');
+      card.className = 'vc-calendar-item';
+      const main = document.createElement('div');
+      main.className = 'vc-calendar-main';
+      const platform = document.createElement('strong');
+      platform.textContent = item.platform;
+      const time = document.createElement('small');
+      time.textContent = new Date(item.scheduledAt).toLocaleString();
+      const caption = document.createElement('p');
+      caption.textContent = item.caption;
+      const status = document.createElement('span');
+      status.className = 'vc-calendar-status' + (item.status === 'published' ? ' published' : '');
+      status.textContent = item.status === 'published' ? 'Published manually' : 'Planned';
+      main.append(platform,time,caption,status);
+      const actions = document.createElement('div');
+      actions.className = 'vc-calendar-actions';
+      const copy = document.createElement('button');
+      copy.type = 'button'; copy.className = 'vc-action secondary'; copy.textContent = 'Copy caption';
+      copy.addEventListener('click', () => copyText(item.caption));
+      const mark = document.createElement('button');
+      mark.type = 'button'; mark.className = 'vc-action secondary'; mark.textContent = item.status === 'published' ? 'Mark planned' : 'Mark published';
+      mark.addEventListener('click', () => {
+        const list = getCalendarItems(), found = list.find(x => x.id === item.id);
+        if (found) found.status = found.status === 'published' ? 'planned' : 'published';
+        localStorage.setItem(CALENDAR_KEY, JSON.stringify(list)); renderCalendar();
+      });
+      const remove = document.createElement('button');
+      remove.type = 'button'; remove.className = 'vc-action secondary'; remove.textContent = 'Delete';
+      remove.addEventListener('click', () => {
+        localStorage.setItem(CALENDAR_KEY, JSON.stringify(getCalendarItems().filter(x => x.id !== item.id)));
+        renderCalendar();
+      });
+      actions.append(copy,mark,remove); card.append(main,actions); root.appendChild(card);
+    });
+  }
+
+  function saveCalendarPost() {
+    const caption = $('vcCalendarCaption').value.trim();
+    const scheduledAt = $('vcCalendarDate').value;
+    if (!caption) return $('vcCalendarStatus').textContent = 'Add a caption before scheduling.';
+    if (!scheduledAt || !Number.isFinite(new Date(scheduledAt).getTime())) return $('vcCalendarStatus').textContent = 'Choose a valid date and time.';
+    const items = getCalendarItems();
+    items.push({
+      id: 'post-' + Date.now() + '-' + Math.random().toString(36).slice(2,7),
+      platform: $('vcCalendarPlatform').value,
+      scheduledAt: new Date(scheduledAt).toISOString(),
+      caption: caption.slice(0,2200),
+      status: 'planned',
+      createdAt: Date.now()
+    });
+    localStorage.setItem(CALENDAR_KEY, JSON.stringify(items.slice(-200)));
+    $('vcCalendarCaption').value = '';
+    $('vcCalendarStatus').textContent = 'Post added to this browser’s content calendar.';
+    renderCalendar();
+  }
+
+  function useGeneratedPostPack() {
+    const pack = $('vcSocialOutput') && $('vcSocialOutput').value.trim();
+    if (!pack) return $('vcCalendarStatus').textContent = 'Create a post pack first.';
+    $('vcCalendarCaption').value = pack.slice(0,2200);
+    $('vcCalendarPlatform').value = $('vcSocialPlatform').value;
+    $('vcCalendarStatus').textContent = 'Generated post pack added to the calendar draft.';
+  }
+
   function generateHooks() {
     const topic = $('vcHookTopic').value.trim();
     const root = $('vcHookList');
@@ -460,6 +548,8 @@
   if ($('vcGeneratePack')) $('vcGeneratePack').addEventListener('click', buildPostPack);
   if ($('vcCopyPack')) $('vcCopyPack').addEventListener('click', () => copyText($('vcSocialOutput').value));
   if ($('vcGenerateHooks')) $('vcGenerateHooks').addEventListener('click', generateHooks);
+  if ($('vcCalendarSave')) $('vcCalendarSave').addEventListener('click', saveCalendarPost);
+  if ($('vcCalendarUsePack')) $('vcCalendarUsePack').addEventListener('click', useGeneratedPostPack);
 
   refreshSourceOptions();
   loadSocialSourceOptions();
