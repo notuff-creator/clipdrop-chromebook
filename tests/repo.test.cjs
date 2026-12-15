@@ -509,7 +509,7 @@ test('AI Studio routes are served and show provider readiness without exposing a
   assert.equal(styleResponse.status, 200);
   const script = await scriptResponse.text();
   assert.match(script, /Generate transcript/);
-  assert.match(script, /B-roll video/);
+  assert.match(script, /B-ROLL VIDEO/);
   assert.match(script, /Voiceover/);
   const readiness = await readinessResponse.json();
   assert.equal(readinessResponse.status, 200);
