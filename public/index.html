@@ -789,6 +789,30 @@ body{
           <div class="field"><label for="clipStart">START (SECONDS)</label><input class="input" id="clipStart" type="number" min="0" step=".1" value="0"></div>
           <div class="field"><label for="clipEnd">END (SECONDS)</label><input class="input" id="clipEnd" type="number" min="1" step=".1" value="30"></div>
         </div>
+        <section class="vc-editor-tools">
+          <div class="vc-editor-tools-head"><div><span class="panel-index">MULTI-TRACK EDITOR</span><h3>Build your clip</h3><p>Compose extra footage, narration and captions before rendering.</p></div><span class="mini-editor-label">LOCAL RENDER</span></div>
+          <div class="vc-editor-grid">
+            <div class="vc-editor-field vc-editor-span"><label for="editorBrollSource">B-ROLL VIDEO</label><select id="editorBrollSource"><option value="">No B-roll overlay</option></select></div>
+            <div class="vc-editor-field"><label for="editorBrollSourceStart">B-ROLL SOURCE IN (SEC)</label><input id="editorBrollSourceStart" type="number" min="0" step=".1" value="0"></div>
+            <div class="vc-editor-field"><label for="editorBrollAt">PLACE AT (CLIP SEC)</label><input id="editorBrollAt" type="number" min="0" step=".1" value="0"></div>
+            <div class="vc-editor-field"><label for="editorBrollDuration">OVERLAY LENGTH (SEC)</label><input id="editorBrollDuration" type="number" min="1" max="30" step=".1" value="6"></div>
+            <div class="vc-editor-field vc-editor-span"><label for="editorVoiceTrack">VOICEOVER AUDIO TRACK</label><select id="editorVoiceTrack"><option value="">No voiceover track</option></select></div>
+            <div class="vc-editor-field"><label for="editorVoiceAt">VOICE START (CLIP SEC)</label><input id="editorVoiceAt" type="number" min="0" step=".1" value="0"></div>
+            <div class="vc-editor-field"><label for="editorVoiceVolume">VOICE VOLUME (0–2)</label><input id="editorVoiceVolume" type="number" min="0" max="2" step=".1" value="1"></div>
+            <div class="vc-editor-field vc-editor-span"><label for="editorTranscript">CAPTION TRANSCRIPT</label><select id="editorTranscript"><option value="">No timed captions</option></select><small id="editorTranscriptMeta">Generate a transcript in AI Studio to add captions.</small></div>
+            <div class="vc-editor-field"><label for="editorCaptionStyle">CAPTION STYLE</label><select id="editorCaptionStyle"><option value="karaoke">Karaoke</option><option value="gaming">Gaming Impact</option><option value="podcast">Podcast Minimal</option><option value="neon">Neon Stream</option><option value="bold">Bold Creator</option><option value="clean">Clean Subtitles</option></select></div>
+            <div class="vc-editor-field"><label for="editorAspectRatio">OUTPUT FRAME</label><select id="editorAspectRatio"><option value="9:16">Vertical · 9:16</option><option value="1:1">Square · 1:1</option><option value="16:9">Widescreen · 16:9</option></select></div>
+            <div class="vc-editor-field"><label for="editorThumbnailTitle">THUMBNAIL TITLE</label><input id="editorThumbnailTitle" maxlength="80" placeholder="Optional cover title"></div>
+            <div class="vc-editor-field"><label for="editorOverlayText">BRAND OVERLAY</label><input id="editorOverlayText" maxlength="100" placeholder="Optional channel tag"></div>
+            <div class="vc-editor-field"><label for="editorOverlayColor">OVERLAY COLOUR</label><input id="editorOverlayColor" type="color" value="#ffffff"></div>
+            <div class="vc-editor-field vc-editor-focus"><label for="editorFocus">MANUAL SUBJECT FOCUS <output id="editorFocusValue">50%</output></label><input id="editorFocus" type="range" min="0" max="100" step="1" value="50"></div>
+          </div>
+          <div class="vc-editor-toggles">
+            <label class="check"><input id="editorSmartReframe" type="checkbox"><span>AI Reframe · follow the main subject</span></label>
+            <label class="check"><input id="editorAudioEnhance" type="checkbox" checked><span>Enhance speech · reduce noise and normalize audio</span></label>
+          </div>
+          <p class="vc-editor-note">B-roll uses a second video you imported. Voiceover uses WAV tracks generated in AI Studio. All tracks are mixed locally by the Windows worker.</p>
+        </section>
         <div class="selection-summary"><span>SELECTED DURATION</span><strong id="selectedDuration">00:30</strong></div>
         <button class="btn render-button" id="renderClip">Render vertical clip <span>→</span></button>
         <div class="status render-status" id="clipStatus">
@@ -798,7 +822,7 @@ body{
           <div class="small" id="clipError" style="color:var(--bad)"></div>
         </div>
         <a class="btn download-clip hidden" id="clipDownload">↓ Download rendered clip</a>
-        <p class="small muted editor-note">This build supports manual trimming and centered vertical cropping. AI highlight detection, captions and subject tracking are not enabled yet.</p>
+        <p class="small muted editor-note">Adjust the multi-track lanes below or use AI Studio to find highlights, create voiceovers, generate captions and apply sampled AI Reframe.</p>
       </aside>
     </div>
 
@@ -814,7 +838,19 @@ body{
           <input type="range" id="videoScrubber" min="0" max="1000" value="0" aria-label="Scrub video timeline">
         </div>
       </div>
-      <div class="timeline-footer"><span>IN <b id="timelineInLabel">00:00</b></span><span>OUT <b id="timelineOutLabel">00:30</b></span><span class="timeline-footer-hint">Drag the playhead to review · Adjust start and end in Clip details</span></div>
+      <div class="timeline-lane vc-editor-lane">
+        <div class="timeline-lane-label"><span>▧</span><b>B-ROLL</b></div>
+        <div class="timeline-track vc-editor-track"><div class="timeline-track-base"></div><div class="vc-timeline-block vc-timeline-broll" id="timelineBrollBlock"></div></div>
+      </div>
+      <div class="timeline-lane vc-editor-lane">
+        <div class="timeline-lane-label"><span>♫</span><b>VOICE</b></div>
+        <div class="timeline-track vc-editor-track"><div class="timeline-track-base"></div><div class="vc-timeline-block vc-timeline-voice" id="timelineVoiceBlock"></div></div>
+      </div>
+      <div class="timeline-lane vc-editor-lane">
+        <div class="timeline-lane-label"><span>CC</span><b>CAPTIONS</b></div>
+        <div class="timeline-track vc-editor-track"><div class="timeline-track-base"></div><div class="vc-timeline-block vc-timeline-captions" id="timelineCaptionsBlock"></div></div>
+      </div>
+      <div class="timeline-footer"><span>IN <b id="timelineInLabel">00:00</b></span><span>OUT <b id="timelineOutLabel">00:30</b></span><span class="timeline-footer-hint">Drag the playhead to review · Select tracks in Clip details</span></div>
     </section>
   </section>
 
