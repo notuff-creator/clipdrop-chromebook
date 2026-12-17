@@ -753,6 +753,7 @@ test('AI Studio exposes thumbnail title and branded caption choices', async () =
   assert.equal(response.status,200);
   assert.match(script,/vcAiThumbnailTitle/);
   assert.match(script,/vcAiThumbnailTime/);
+  assert.match(script,/vcAiThumbnailStyle/);
   assert.match(script,/vcAiEnhanceSpeech/);
   assert.match(script,/Gaming Impact/);
   assert.match(script,/Download thumbnail/);
@@ -923,6 +924,7 @@ test('clip jobs retain the selected thumbnail frame for the Windows worker', asy
         sourceId,start:0,end:30,aspectRatio:'9:16',
         thumbnailText:'BEST MOMENT',
         thumbnailTime:12.5,
+        thumbnailStyle:'gaming',
       })
     });
     assert.equal(response.status,202,await response.clone().text());
@@ -930,6 +932,7 @@ test('clip jobs retain the selected thumbnail frame for the Windows worker', asy
     const clip=app.locals.clips.get(data.id);
     assert.equal(clip.thumbnailText,'BEST MOMENT');
     assert.equal(clip.thumbnailTime,12.5);
+    assert.equal(clip.thumbnailStyle,'gaming');
     await fs.promises.rm(clip.dir,{recursive:true,force:true});
     app.locals.clips.delete(data.id);
   } finally {
@@ -1037,4 +1040,89 @@ test('Windows worker ducks the source soundtrack under dubbing speech', async ()
   const script=await (await call('/viceclips-ai.js')).text();
   assert.match(script,/X-ViceClips-Asset-Type/);
   assert.match(script,/uploadVoiceoverAsset\(wav,filename,'dubbing'\)/);
+});
+
+
+test('AI calendar planning reports missing provider configuration clearly', async () => {
+  const previousSpecific=process.env.VICECLIPS_GROQ_API_KEY;
+  const previousGeneric=process.env.GROQ_API_KEY;
+  delete process.env.VICECLIPS_GROQ_API_KEY;
+  delete process.env.GROQ_API_KEY;
+  try {
+    const response=await call('/api/social/calendar-plan',{
+      method:'POST',
+      headers:auth({'Content-Type':'application/json'}),
+      body:JSON.stringify({
+        campaign:'Gaming clips for short-form creator audiences',
+        count:7,platforms:['TikTok'],startAt:new Date(Date.now()+86400000).toISOString(),cadenceDays:1
+      })
+    });
+    assert.equal(response.status,503);
+    assert.match((await response.json()).error,/VICECLIPS_GROQ_API_KEY/);
+  } finally {
+    if(previousSpecific===undefined)delete process.env.VICECLIPS_GROQ_API_KEY;
+    else process.env.VICECLIPS_GROQ_API_KEY=previousSpecific;
+    if(previousGeneric===undefined)delete process.env.GROQ_API_KEY;
+    else process.env.GROQ_API_KEY=previousGeneric;
+  }
+});
+
+test('batch calendar save rejects invite-code sessions without a personal workspace', async () => {
+  const response=await call('/api/calendar/posts/batch',{
+    method:'POST',
+    headers:auth({'Content-Type':'application/json'}),
+    body:JSON.stringify({posts:[{
+      platform:'TikTok',caption:'A test post',scheduledAt:new Date(Date.now()+86400000).toISOString()
+    }]})
+  });
+  assert.equal(response.status,403);
+  assert.match((await response.json()).error,/personal workspace/);
+});
+
+test('Social Studio exposes the AI 7/14/30-day calendar builder', async () => {
+  const [scriptResponse,styleResponse]=await Promise.all([
+    call('/viceclips-extras.js'),
+    call('/viceclips-extras.css')
+  ]);
+  assert.equal(scriptResponse.status,200);
+  assert.equal(styleResponse.status,200);
+  const script=await scriptResponse.text();
+  const style=await styleResponse.text();
+  assert.match(script,/vcCalendarGeneratePlan/);
+  assert.match(script,/vcCalendarPlanCount/);
+  assert.match(script,/data-calendar-platform/);
+  assert.match(script,/api\\/social\\/calendar-plan/);
+  assert.match(script,/api\\/calendar\\/posts\\/batch/);
+  assert.match(style,/vc-calendar-plan-preview/);
+});
+
+test('thumbnail style is validated and stored on the clip render job', async () => {
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'viceclips-thumbnail-style-'));
+  const sourceId='thumbnail-style-source-'+crypto.randomUUID();
+  app.locals.jobs.set(sourceId,{
+    id:sourceId,status:'completed',filePath:path.join(dir,'source.mp4'),
+    filename:'source.mp4',duration:60,audioOnly:false,workspaceId:'legacy-shared'
+  });
+  try{
+    const invalid=await call('/api/clip',{
+      method:'POST',
+      headers:auth({'Content-Type':'application/json'}),
+      body:JSON.stringify({sourceId,start:0,end:30,aspectRatio:'9:16',thumbnailStyle:'not-a-style'})
+    });
+    assert.equal(invalid.status,400);
+    const response=await call('/api/clip',{
+      method:'POST',
+      headers:auth({'Content-Type':'application/json'}),
+      body:JSON.stringify({sourceId,start:0,end:30,aspectRatio:'9:16',thumbnailText:'CLUTCH',thumbnailStyle:'neon'})
+    });
+    assert.equal(response.status,202,await response.clone().text());
+    const job=await response.json();
+    const clip=app.locals.clips.get(job.id);
+    assert.equal(clip.thumbnailStyle,'neon');
+    await fs.promises.rm(clip.dir,{recursive:true,force:true});
+    app.locals.clips.delete(job.id);
+  }finally{
+    app.locals.jobs.delete(sourceId);
+    await fs.promises.rm(dir,{recursive:true,force:true});
+  }
 });
