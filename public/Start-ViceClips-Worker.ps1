@@ -631,23 +631,42 @@ function Invoke-ClipJob($Job) {
                 $voiceoverVolume = [Math]::Max(0.0, [Math]::Min(2.0, [double]$Job.voiceoverVolume))
                 $volumeText = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.##}', $voiceoverVolume)
                 $mainAudio = & $FfprobePath -v error -select_streams a:0 -show_entries stream=codec_type -of default=noprint_wrappers=1:nokey=1 $sourcePath 2>$null
-                if ([string]$mainAudio -match 'audio') {
+                $voiceInput = '[' + $voiceoverInputIndex + ':a]'
+                $voiceFilter = $voiceInput + 'adelay=' + $voiceoverAtText + '|' + $voiceoverAtText + ',volume=' + $volumeText
+
+                if ($Job.voiceoverMode -eq 'dubbing' -and [string]$mainAudio -match 'audio') {
+                    # Duck the source soundtrack under the translated dialogue, preserving quieter ambience.
+                    $filterParts.Add($voiceFilter + ',asplit=2[dubside][dubmix]')
                     if ($Job.audioEnhance -eq $true) {
-                        $filterParts.Add('[0:a]highpass=f=80,lowpass=f=15000,afftdn=nr=10:nf=-25:tn=1,volume=0.35[mainaudio]')
+                        $filterParts.Add('[0:a]highpass=f=80,lowpass=f=15000,afftdn=nr=10:nf=-25:tn=1[mainaudio]')
                     } else {
-                        $filterParts.Add('[0:a]volume=0.35[mainaudio]')
+                        $filterParts.Add('[0:a]anull[mainaudio]')
                     }
-                    $filterParts.Add("[" + $voiceoverInputIndex + ":a]adelay=" + $voiceoverAtText + "|" + $voiceoverAtText + ",volume=" + $volumeText + "[voiceaudio]")
+                    $filterParts.Add('[mainaudio][dubside]sidechaincompress=threshold=0.035:ratio=8:attack=18:release=280[duckedmain]')
                     if ($Job.audioEnhance -eq $true) {
-                        $filterParts.Add('[mainaudio][voiceaudio]amix=inputs=2:duration=first:dropout_transition=2,loudnorm=I=-16:LRA=11:TP=-1.5[aout]')
+                        $filterParts.Add('[duckedmain][dubmix]amix=inputs=2:duration=first:dropout_transition=2,loudnorm=I=-16:LRA=11:TP=-1.5[aout]')
                     } else {
-                        $filterParts.Add('[mainaudio][voiceaudio]amix=inputs=2:duration=first:dropout_transition=2[aout]')
+                        $filterParts.Add('[duckedmain][dubmix]amix=inputs=2:duration=first:dropout_transition=2[aout]')
                     }
                 } else {
-                    if ($Job.audioEnhance -eq $true) {
-                        $filterParts.Add("[" + $voiceoverInputIndex + ":a]adelay=" + $voiceoverAtText + "|" + $voiceoverAtText + ",volume=" + $volumeText + ",loudnorm=I=-16:LRA=11:TP=-1.5[aout]")
+                    $filterParts.Add($voiceFilter + '[voiceaudio]')
+                    if ([string]$mainAudio -match 'audio') {
+                        if ($Job.audioEnhance -eq $true) {
+                            $filterParts.Add('[0:a]highpass=f=80,lowpass=f=15000,afftdn=nr=10:nf=-25:tn=1,volume=0.35[mainaudio]')
+                        } else {
+                            $filterParts.Add('[0:a]volume=0.35[mainaudio]')
+                        }
+                        if ($Job.audioEnhance -eq $true) {
+                            $filterParts.Add('[mainaudio][voiceaudio]amix=inputs=2:duration=first:dropout_transition=2,loudnorm=I=-16:LRA=11:TP=-1.5[aout]')
+                        } else {
+                            $filterParts.Add('[mainaudio][voiceaudio]amix=inputs=2:duration=first:dropout_transition=2[aout]')
+                        }
                     } else {
-                        $filterParts.Add("[" + $voiceoverInputIndex + ":a]adelay=" + $voiceoverAtText + "|" + $voiceoverAtText + ",volume=" + $volumeText + "[aout]")
+                        if ($Job.audioEnhance -eq $true) {
+                            $filterParts.Add('[voiceaudio]loudnorm=I=-16:LRA=11:TP=-1.5[aout]')
+                        } else {
+                            $filterParts.Add('[voiceaudio]anull[aout]')
+                        }
                     }
                 }
             }
