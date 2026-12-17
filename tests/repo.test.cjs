@@ -971,3 +971,70 @@ test('Clip Studio B-roll and voice timeline blocks can be dragged and inline scr
   assert.match(style,/\\.vc-timeline-block\\{[^}]*pointer-events:auto/);
   assert.match(style,/\\.vc-timeline-block:active\\{cursor:grabbing\\}/);
 });
+
+
+test('dubbing assets retain their type and are routed to the ducked dubbing mix', async () => {
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'viceclips-dubbing-asset-test-'));
+  const sourceId='dubbing-source-'+crypto.randomUUID();
+  app.locals.jobs.set(sourceId,{
+    id:sourceId,status:'completed',filePath:path.join(dir,'source.mp4'),
+    filename:'source.mp4',duration:60,audioOnly:false,workspaceId:'legacy-shared'
+  });
+  const dataBytes=960000;
+  const wav=Buffer.alloc(44+dataBytes);
+  wav.write('RIFF',0,'ascii');
+  wav.writeUInt32LE(36+dataBytes,4);
+  wav.write('WAVE',8,'ascii');
+  wav.write('fmt ',12,'ascii');
+  wav.writeUInt32LE(16,16);
+  wav.writeUInt16LE(1,20);
+  wav.writeUInt16LE(1,22);
+  wav.writeUInt32LE(48000,24);
+  wav.writeUInt32LE(96000,28);
+  wav.writeUInt16LE(2,32);
+  wav.writeUInt16LE(16,34);
+  wav.write('data',36,'ascii');
+  wav.writeUInt32LE(dataBytes,40);
+  try{
+    const assetResponse=await call('/api/voiceover-assets',{
+      method:'POST',
+      headers:auth({'Content-Type':'audio/wav','X-ViceClips-Filename':'dubbed-track.wav','X-ViceClips-Asset-Type':'dubbing'}),
+      body:wav
+    });
+    assert.equal(assetResponse.status,201,await assetResponse.clone().text());
+    const assetInfo=await assetResponse.json();
+    const asset=app.locals.voiceoverAssets.get(assetInfo.id);
+    assert.equal(asset.assetType,'dubbing');
+    assert.equal(asset.durationSeconds,10);
+
+    const clipResponse=await call('/api/clip',{
+      method:'POST',
+      headers:auth({'Content-Type':'application/json'}),
+      body:JSON.stringify({
+        sourceId,start:0,end:10,aspectRatio:'9:16',
+        voiceoverAssetId:asset.id,voiceoverAt:0,voiceoverVolume:1
+      })
+    });
+    assert.equal(clipResponse.status,202,await clipResponse.clone().text());
+    const clipInfo=await clipResponse.json();
+    const clip=app.locals.clips.get(clipInfo.id);
+    assert.equal(clip.voiceoverMode,'dubbing');
+    assert.equal(clip.voiceoverAssetId,asset.id);
+    await fs.promises.rm(clip.dir,{recursive:true,force:true});
+    app.locals.clips.delete(clip.id);
+    await fs.promises.rm(asset.dir,{recursive:true,force:true});
+    app.locals.voiceoverAssets.delete(asset.id);
+  }finally{
+    app.locals.jobs.delete(sourceId);
+    await fs.promises.rm(dir,{recursive:true,force:true});
+  }
+});
+
+test('Windows worker ducks the source soundtrack under dubbing speech', async () => {
+  const worker=await fs.promises.readFile(path.join(root,'public','Start-ViceClips-Worker.ps1'),'utf8');
+  assert.match(worker,/voiceoverMode -eq 'dubbing'/);
+  assert.match(worker,/sidechaincompress=threshold=0\\.035:ratio=8:attack=18:release=280/);
+  const script=await (await call('/viceclips-ai.js')).text();
+  assert.match(script,/X-ViceClips-Asset-Type/);
+  assert.match(script,/uploadVoiceoverAsset\\(wav,filename,'dubbing'\\)/);
+});
