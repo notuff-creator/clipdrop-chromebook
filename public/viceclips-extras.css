@@ -244,3 +244,32 @@
 .vc-timeline-block:focus-visible{outline:2px solid #f0f3f8;outline-offset:2px}
 .vc-editor-track .vc-timeline-block:after{content:"↔";position:absolute;right:6px;top:50%;transform:translateY(-50%);font-size:10px;font-weight:800;opacity:.8;pointer-events:none}
 :root[data-theme="light"] .vc-timeline-block:focus-visible{outline-color:#334155}
+
+
+.vc-calendar-plan{display:grid;gap:12px;margin:14px 0 18px;padding:15px;border:1px solid #ffffff16;border-radius:14px;background:#ffffff04}
+.vc-calendar-plan .vc-ai-cardhead{margin:0}
+.vc-calendar-plan .vc-ai-cardhead h3{font-size:12px;margin:0 0 4px}
+.vc-calendar-plan .vc-ai-cardhead p{font-size:9px;line-height:1.5;margin:0}
+.vc-calendar-plan .vc-field{min-width:0}
+.vc-calendar-plan .vc-field textarea{min-height:85px}
+.vc-calendar-plan-grid{display:grid;grid-template-columns:1fr 1.4fr .85fr;gap:10px}
+.vc-plan-platforms{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.vc-plan-platforms label{display:flex;align-items:center;gap:7px;padding:8px 9px;border:1px solid #ffffff16;border-radius:9px;background:#ffffff05;color:#cbd3de;font-size:9px;cursor:pointer}
+.vc-plan-platforms input{accent-color:#dce2ed}
+.vc-calendar-plan-preview{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;max-height:540px;overflow:auto}
+.vc-calendar-plan-item{display:grid;gap:6px;padding:11px;border:1px solid #ffffff15;border-radius:11px;background:#ffffff05;min-width:0}
+.vc-calendar-plan-item-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.vc-calendar-plan-item-head b{font-size:9px;color:#dce2ed}
+.vc-calendar-plan-item-head small{font-size:8px;color:#9ca8b9;text-align:right}
+.vc-calendar-plan-item>strong{font-size:10px;color:#f2f4f7;line-height:1.4}
+.vc-calendar-plan-item>p{font-size:9px;line-height:1.5;color:#bdc6d2;white-space:pre-wrap;margin:0}
+.vc-calendar-plan-details{font-size:8px;line-height:1.4;color:#8f9cac}
+.vc-calendar-plan #vcCalendarSavePlan{justify-self:start}
+:root[data-theme="light"] .vc-calendar-plan{background:#f8fafc;border-color:#e0e5ec}
+:root[data-theme="light"] .vc-calendar-plan .vc-ai-cardhead h3,:root[data-theme="light"] .vc-calendar-plan-item>strong{color:#2d3d52}
+:root[data-theme="light"] .vc-calendar-plan .vc-ai-cardhead p,:root[data-theme="light"] .vc-calendar-plan-item>p,:root[data-theme="light"] .vc-calendar-plan-details{color:#718095}
+:root[data-theme="light"] .vc-plan-platforms label,:root[data-theme="light"] .vc-calendar-plan-item{background:#fff;border-color:#e0e5ec;color:#526177}
+:root[data-theme="light"] .vc-calendar-plan-item-head b{color:#40536c}
+:root[data-theme="light"] .vc-calendar-plan-item-head small{color:#718095}
+@media(max-width:760px){.vc-calendar-plan-grid{grid-template-columns:1fr 1fr}.vc-calendar-plan-grid .vc-field:nth-child(2){grid-column:span 2}}
+@media(max-width:520px){.vc-plan-platforms{grid-template-columns:1fr 1fr}.vc-calendar-plan-grid{grid-template-columns:1fr}.vc-calendar-plan-grid .vc-field:nth-child(2){grid-column:auto}}
