@@ -1036,5 +1036,5 @@ test('Windows worker ducks the source soundtrack under dubbing speech', async ()
   assert.match(worker, /sidechaincompress=threshold=0\.035:ratio=8:attack=18:release=280/);
   const script=await (await call('/viceclips-ai.js')).text();
   assert.match(script,/X-ViceClips-Asset-Type/);
-  assert.match(script,/uploadVoiceoverAsset\\(wav,filename,'dubbing'\\)/);
+  assert.match(script,/uploadVoiceoverAsset\(wav,filename,'dubbing'\)/);
 });
