@@ -206,6 +206,7 @@ CREATE TABLE IF NOT EXISTS vc_scheduled_posts (
   connection_id UUID REFERENCES vc_oauth_connections(id) ON DELETE SET NULL,
   platform TEXT NOT NULL,
   caption TEXT NOT NULL DEFAULT '',
+  metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
   scheduled_at TIMESTAMPTZ NOT NULL,
   status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','scheduled','publishing','published','failed','cancelled')),
   external_post_id TEXT,
@@ -215,6 +216,7 @@ CREATE TABLE IF NOT EXISTS vc_scheduled_posts (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS vc_scheduled_posts_calendar_idx ON vc_scheduled_posts(workspace_id, scheduled_at);
+ALTER TABLE vc_scheduled_posts ADD COLUMN IF NOT EXISTS metadata JSONB NOT NULL DEFAULT '{}'::jsonb;
 
 CREATE TABLE IF NOT EXISTS vc_audit_events (
   id BIGSERIAL PRIMARY KEY,
