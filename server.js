@@ -1901,6 +1901,7 @@ app.get('/api/worker/next', windowsWorkerApi, (req, res) => {
       voiceoverAssetId: clip.voiceoverAssetId || '',
       voiceoverAt: Number(clip.voiceoverAt) || 0,
       voiceoverVolume: Number.isFinite(clip.voiceoverVolume) ? clip.voiceoverVolume : 1,
+      voiceoverMode: clip.voiceoverMode || 'voiceover',
       transcriptionId: clip.transcriptionId || '',
       captionStyle: clip.captionStyle || 'karaoke',
       captionFont: clip.captionFont || 'Arial',
@@ -3387,6 +3388,10 @@ app.post('/api/voiceover-assets', privateApi, async (req, res) => {
   if (!['audio/wav','audio/x-wav','application/octet-stream'].includes(contentType)) {
     return res.status(415).json({ error: 'Upload a WAV voiceover file.' });
   }
+  const assetType = String(req.get('X-ViceClips-Asset-Type') || 'voiceover').toLowerCase();
+  if (!['voiceover','dubbing'].includes(assetType)) {
+    return res.status(400).json({ error: 'Choose a supported voiceover asset type.' });
+  }
   const id = crypto.randomUUID();
   const dir = path.join(ROOT, 'voiceover-' + id);
   const target = path.join(dir, 'voiceover.wav');
@@ -3408,9 +3413,18 @@ app.post('/api/voiceover-assets', privateApi, async (req, res) => {
     if (buffer.toString('ascii',0,4) !== 'RIFF' || buffer.toString('ascii',8,12) !== 'WAVE') {
       throw new Error('The uploaded file is not a valid WAV audio file.');
     }
+    const channels = buffer.readUInt16LE(22);
+    const sampleRate = buffer.readUInt32LE(24);
+    const bitsPerSample = buffer.readUInt16LE(34);
+    const dataBytes = buffer.readUInt32LE(40);
+    const byteRate = sampleRate * channels * bitsPerSample / 8;
+    const durationSeconds = Number.isFinite(byteRate) && byteRate > 0 && dataBytes > 0 ? dataBytes / byteRate : 0;
+    if (assetType === 'dubbing' && (!durationSeconds || durationSeconds > 90.5)) {
+      throw new Error('The dubbed WAV duration is invalid. Generate the dubbed track again.');
+    }
     await fsp.writeFile(target, buffer, { flag: 'wx' });
     const displayName = cleanUploadFilename(req.get('X-ViceClips-Filename') || 'voiceover.wav');
-    const asset = { id, dir, filePath: target, filename: displayName, bytes: received, createdAt: Date.now(), workspaceId:req.workspaceId || 'legacy-shared' };
+    const asset = { id, dir, filePath: target, filename: displayName, bytes: received, durationSeconds, assetType, createdAt: Date.now(), workspaceId:req.workspaceId || 'legacy-shared' };
     voiceoverAssets.set(id, asset);
     res.status(201).json({ id, filename: displayName, bytes: received, expiresInSeconds: Math.floor(TTL_MS / 1000) });
   } catch (error) {
@@ -3466,13 +3480,18 @@ app.post('/api/clip', privateApi, async (req, res) => {
     const voiceoverAssetId = String(req.body.voiceoverAssetId || '');
     let voiceoverAt = 0;
     let voiceoverVolume = 1;
+    let voiceoverMode = 'voiceover';
     if (voiceoverAssetId) {
       const voiceoverAsset = getWorkspaceRecord(req, voiceoverAssets, voiceoverAssetId);
       if (!voiceoverAsset || !voiceoverAsset.filePath || Date.now() - voiceoverAsset.createdAt > TTL_MS) {
         throw new Error('Choose a recently generated voiceover WAV segment.');
       }
+      voiceoverMode = voiceoverAsset.assetType === 'dubbing' ? 'dubbing' : 'voiceover';
       voiceoverAt = Number(req.body.voiceoverAt || 0);
       voiceoverVolume = Number(req.body.voiceoverVolume === undefined ? 1 : req.body.voiceoverVolume);
+      if (voiceoverMode === 'dubbing' && (voiceoverAt > 0.05 || Math.abs(Number(voiceoverAsset.durationSeconds || 0) - duration) > 0.35)) {
+        throw new Error('This dubbed track matches a different clip range. Set the clip start and end to the dubbing range, then create the dub again.');
+      }
       if (!Number.isFinite(voiceoverAt) || voiceoverAt < 0 || voiceoverAt >= duration) throw new Error('Voiceover start must be inside the clip.');
       if (!Number.isFinite(voiceoverVolume) || voiceoverVolume < 0 || voiceoverVolume > 2) throw new Error('Voiceover volume must be between 0 and 2.');
     }
@@ -3505,7 +3524,7 @@ app.post('/api/clip', privateApi, async (req, res) => {
     const clip = {
       id, dir, sourceId, start, end, duration, aspectRatio, layout, workspaceId:req.workspaceId || 'legacy-shared',
       creditReservationKey, creditsReserved:creditReservation.charged?creditReservation.amount:0,
-      overlayText, overlayColor, audioEnhance, focalX, smartReframe, brollSourceId, brollSourceStart, brollAt, brollDuration, voiceoverAssetId, voiceoverAt, voiceoverVolume, transcriptionId, captionStyle, captionFont, thumbnailText, thumbnailTime,
+      overlayText, overlayColor, audioEnhance, focalX, smartReframe, brollSourceId, brollSourceStart, brollAt, brollDuration, voiceoverAssetId, voiceoverAt, voiceoverVolume, voiceoverMode, transcriptionId, captionStyle, captionFont, thumbnailText, thumbnailTime,
       status: 'queued', progress: 0,
       message: onlineWindowsWorkers().length
         ? 'Queued for local Windows rendering'
