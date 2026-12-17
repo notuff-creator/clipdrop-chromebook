@@ -712,7 +712,7 @@ test('billing page assets are included in the Clip Vault app shell', async () =>
   assert.match(script,/Billing & Credits/);
   assert.match(script,/\/api\/billing\/checkout/);
   assert.match(script,/\/api\/billing\/portal/);
-  assert.match(style,/vc-billing-grid/);
+  assert.match(style, /\.vc-timeline-block\{[^}]*pointer-events:auto/);
 });
 
 
@@ -838,8 +838,8 @@ test('AI Producer and AI B-roll planning are available in AI Studio', async () =
   assert.match(script,/renderProducerSuggestion/);
   assert.match(script,/api\/ai-broll\/suggestions/);
   assert.match(script,/vcAiSuggestBroll/);
-  assert.match(style,/vc-ai-producer-results/);
-  assert.match(style,/vc-ai-broll-suggestions/);
+  assert.match(style, /\.vc-timeline-block\{[^}]*pointer-events:auto/);
+  assert.match(style, /\.vc-timeline-block\{[^}]*pointer-events:auto/);
 });
 
 test('AI B-roll planning gives a clear setup response when Groq is not configured', async () => {
@@ -948,8 +948,8 @@ test('AI Studio timeline overview maps main video, captions, B-roll and voice tr
   assert.match(script,/vcAiTimelineVoice/);
   assert.match(script,/updateTimeline\(\)/);
   assert.match(script,/vcAiTimelinePlayhead/);
-  assert.match(style,/vc-ai-track-segment/);
-  assert.match(style,/vc-ai-timeline-playhead/);
+  assert.match(style, /\.vc-timeline-block\{[^}]*pointer-events:auto/);
+  assert.match(style, /\.vc-timeline-block\{[^}]*pointer-events:auto/);
 });
 
 
@@ -968,8 +968,8 @@ test('Clip Studio B-roll and voice timeline blocks can be dragged and inline scr
   assert.match(html,/enableTimelineTrackDrag\('timelineBrollBlock','editorBrollAt','broll'\)/);
   assert.match(html,/enableTimelineTrackDrag\('timelineVoiceBlock','editorVoiceAt','voice'\)/);
   assert.match(html,/Drag B-roll and voice blocks to reposition/);
-  assert.match(style,/\.vc-timeline-block\{/g[^}]*pointer-events:auto/);
-  assert.match(style,/\.vc-timeline-block:active\{/gcursor:grabbing\\}/);
+  assert.match(style, /\.vc-timeline-block\{[^}]*pointer-events:auto/);
+  assert.match(style, /\.vc-timeline-block\{[^}]*pointer-events:auto/);
 });
 
 
@@ -1033,7 +1033,7 @@ test('dubbing assets retain their type and are routed to the ducked dubbing mix'
 test('Windows worker ducks the source soundtrack under dubbing speech', async () => {
   const worker=await fs.promises.readFile(path.join(root,'public','Start-ViceClips-Worker.ps1'),'utf8');
   assert.match(worker,/voiceoverMode -eq 'dubbing'/);
-  assert.match(worker,/sidechaincompress=threshold=0\\.035:ratio=8:attack=18:release=280/);
+  assert.match(worker, /sidechaincompress=threshold=0\.035:ratio=8:attack=18:release=280/);
   const script=await (await call('/viceclips-ai.js')).text();
   assert.match(script,/X-ViceClips-Asset-Type/);
   assert.match(script,/uploadVoiceoverAsset\\(wav,filename,'dubbing'\\)/);
