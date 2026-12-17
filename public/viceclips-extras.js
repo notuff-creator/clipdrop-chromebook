@@ -95,6 +95,7 @@
             '<div class="vc-field"><label for="vcBrandTemplate">BRAND TEMPLATE</label><select id="vcBrandTemplate"><option value="gaming">Gaming Impact</option><option value="podcast">Podcast Minimal</option><option value="neon">Neon Stream</option><option value="clean">Clean Creator</option><option value="custom">Custom</option></select></div>' +
             '<div class="vc-field"><label for="vcBrandCaptionStyle">CAPTION PRESET</label><select id="vcBrandCaptionStyle"><option value="gaming">Gaming Impact</option><option value="podcast">Podcast Minimal</option><option value="neon">Neon Stream</option><option value="karaoke">Karaoke Highlight</option><option value="bold">Bold Creator</option><option value="clean">Clean Subtitles</option></select></div>' +
             '<div class="vc-field"><label for="vcBrandFont">CAPTION FONT</label><select id="vcBrandFont"><option>Arial</option><option>Arial Black</option><option>Verdana</option><option>Trebuchet MS</option><option>Georgia</option><option>Impact</option></select></div>' +
+            '<div class="vc-field"><label for="vcBrandThumbnailStyle">THUMBNAIL STYLE</label><select id="vcBrandThumbnailStyle"><option value="impact">Impact · bold cover</option><option value="gaming">Gaming · yellow highlight</option><option value="podcast">Podcast · minimal</option><option value="neon">Neon · cyan</option><option value="clean">Clean · no panel</option></select></div>' +
             '<div class="vc-field"><label for="vcBrandColor">SIGNATURE TEXT COLOUR</label><input id="vcBrandColor" type="color" value="#ffffff"></div>' +
             '<button class="vc-action" id="vcSaveBrand" type="button">Save brand kit</button><div class="vc-status-line" id="vcBrandStatus" role="status"></div>' +
           '</section>' +
@@ -579,10 +580,10 @@
   }
 
   const brandTemplates = {
-    gaming: { captionStyle:'gaming', color:'#FFD84D', overlay:'FOLLOW FOR MORE', tagline:'BEST MOMENTS · NO FILLER' },
-    podcast: { captionStyle:'podcast', color:'#FFFFFF', overlay:'NEW EPISODES WEEKLY', tagline:'CONVERSATIONS THAT MATTER' },
-    neon: { captionStyle:'neon', color:'#55E7FF', overlay:'SUBSCRIBE FOR MORE', tagline:'STAY IN THE LOOP' },
-    clean: { captionStyle:'clean', color:'#FFFFFF', overlay:'', tagline:'MADE TO BE WATCHED' }
+    gaming: { captionStyle:'gaming', thumbnailStyle:'gaming', color:'#FFD84D', overlay:'FOLLOW FOR MORE', tagline:'BEST MOMENTS · NO FILLER' },
+    podcast: { captionStyle:'podcast', thumbnailStyle:'podcast', color:'#FFFFFF', overlay:'NEW EPISODES WEEKLY', tagline:'CONVERSATIONS THAT MATTER' },
+    neon: { captionStyle:'neon', thumbnailStyle:'neon', color:'#55E7FF', overlay:'SUBSCRIBE FOR MORE', tagline:'STAY IN THE LOOP' },
+    clean: { captionStyle:'clean', thumbnailStyle:'clean', color:'#FFFFFF', overlay:'', tagline:'MADE TO BE WATCHED' }
   };
 
   function applyBrandTemplateToForm() {
@@ -590,6 +591,7 @@
     const preset = brandTemplates[template];
     if (!preset) return;
     $('vcBrandCaptionStyle').value = preset.captionStyle;
+    $('vcBrandThumbnailStyle').value = preset.thumbnailStyle;
     $('vcBrandColor').value = preset.color;
     $('vcBrandOverlay').value = preset.overlay;
     if (!$('vcBrandTagline').value.trim()) $('vcBrandTagline').value = preset.tagline;
@@ -612,6 +614,7 @@
     if ($('vcBrandTemplate')) $('vcBrandTemplate').value = kit.template || 'gaming';
     if ($('vcBrandCaptionStyle')) $('vcBrandCaptionStyle').value = kit.captionStyle || 'gaming';
     if ($('vcBrandFont')) $('vcBrandFont').value = kit.fontFamily || 'Arial';
+    if ($('vcBrandThumbnailStyle')) $('vcBrandThumbnailStyle').value = kit.thumbnailStyle || ({gaming:'gaming',podcast:'podcast',neon:'neon',clean:'clean'}[kit.template] || 'impact');
     updateBrandPreview();
   }
 
@@ -634,7 +637,8 @@
       color: $('vcBrandColor').value,
       template: $('vcBrandTemplate').value,
       captionStyle: $('vcBrandCaptionStyle').value,
-      fontFamily: $('vcBrandFont').value
+      fontFamily: $('vcBrandFont').value,
+      thumbnailStyle: $('vcBrandThumbnailStyle').value
     };
     const button=$('vcSaveBrand');
     if(button){button.disabled=true;button.textContent='Saving…';}
