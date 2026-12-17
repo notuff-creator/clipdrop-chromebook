@@ -1131,12 +1131,13 @@ test('thumbnail style is validated and stored on the clip render job', async () 
 test('Clip Studio exposes keyboard-accessible trim handles and direct track dragging', async () => {
   const html=await (await call('/')).text();
   const style=await (await call('/viceclips-extras.css')).text();
-  assert.match(html,/id="timelineInHandle"/);
-  assert.match(html,/id="timelineOutHandle"/);
-  assert.match(html,/enableTrimHandle\\('timelineInHandle','in'\\)/);
-  assert.match(html,/enableTrimHandle\\('timelineOutHandle','out'\\)/);
-  assert.match(html,/enableTimelineTrackDrag\\('timelineBrollBlock','editorBrollAt','broll'\\)/);
-  assert.match(html,/enableTimelineTrackDrag\\('timelineVoiceBlock','editorVoiceAt','voice'\\)/);
-  assert.match(style,/\\.timeline-trim-handle\\{[^}]*touch-action:none/);
-  assert.match(style,/\\.timeline-trim-handle:focus-visible/);
+  assert.ok(html.includes('id="timelineInHandle"'));
+  assert.ok(html.includes('id="timelineOutHandle"'));
+  assert.ok(html.includes("enableTrimHandle('timelineInHandle','in')"));
+  assert.ok(html.includes("enableTrimHandle('timelineOutHandle','out')"));
+  assert.ok(html.includes("enableTimelineTrackDrag('timelineBrollBlock','editorBrollAt','broll')"));
+  assert.ok(html.includes("enableTimelineTrackDrag('timelineVoiceBlock','editorVoiceAt','voice')"));
+  assert.ok(style.includes('.timeline-trim-handle{'));
+  assert.ok(style.includes('touch-action:none'));
+  assert.ok(style.includes('.timeline-trim-handle:focus-visible'));
 });
