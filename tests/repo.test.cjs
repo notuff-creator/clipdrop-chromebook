@@ -1091,8 +1091,8 @@ test('Social Studio exposes the AI 7/14/30-day calendar builder', async () => {
   assert.match(script,/vcCalendarGeneratePlan/);
   assert.match(script,/vcCalendarPlanCount/);
   assert.match(script,/data-calendar-platform/);
-  assert.match(script,/api\\/social\\/calendar-plan/);
-  assert.match(script,/api\\/calendar\\/posts\\/batch/);
+  assert.ok(script.includes('/api/social/calendar-plan'));
+  assert.ok(script.includes('/api/calendar/posts/batch'));
   assert.match(style,/vc-calendar-plan-preview/);
 });
 
