@@ -1907,6 +1907,7 @@ app.get('/api/worker/next', windowsWorkerApi, (req, res) => {
       captionFont: clip.captionFont || 'Arial',
       thumbnailText: clip.thumbnailText || '',
       thumbnailTime: Number.isFinite(clip.thumbnailTime) ? clip.thumbnailTime : null,
+      thumbnailStyle: clip.thumbnailStyle || 'impact',
     } });
   }
 
@@ -3640,6 +3641,8 @@ app.post('/api/clip', privateApi, async (req, res) => {
     const captionFont = String(req.body.captionFont || 'Arial');
     if (!['Arial','Arial Black','Verdana','Trebuchet MS','Georgia','Impact'].includes(captionFont)) throw new Error('Choose a supported caption font.');
     const thumbnailText = String(req.body.thumbnailText || '').trim().slice(0, 80);
+    const thumbnailStyle = String(req.body.thumbnailStyle || 'impact').toLowerCase();
+    if (!['impact','gaming','podcast','neon','clean'].includes(thumbnailStyle)) throw new Error('Choose a supported thumbnail style.');
     const thumbnailTimeRaw = req.body.thumbnailTime === undefined || req.body.thumbnailTime === '' || req.body.thumbnailTime === null
       ? null : Number(req.body.thumbnailTime);
     if (thumbnailTimeRaw !== null && (!Number.isFinite(thumbnailTimeRaw) || thumbnailTimeRaw < 0 || thumbnailTimeRaw > duration)) {
@@ -3663,7 +3666,7 @@ app.post('/api/clip', privateApi, async (req, res) => {
     const clip = {
       id, dir, sourceId, start, end, duration, aspectRatio, layout, workspaceId:req.workspaceId || 'legacy-shared',
       creditReservationKey, creditsReserved:creditReservation.charged?creditReservation.amount:0,
-      overlayText, overlayColor, audioEnhance, focalX, smartReframe, brollSourceId, brollSourceStart, brollAt, brollDuration, voiceoverAssetId, voiceoverAt, voiceoverVolume, voiceoverMode, transcriptionId, captionStyle, captionFont, thumbnailText, thumbnailTime,
+      overlayText, overlayColor, audioEnhance, focalX, smartReframe, brollSourceId, brollSourceStart, brollAt, brollDuration, voiceoverAssetId, voiceoverAt, voiceoverVolume, voiceoverMode, transcriptionId, captionStyle, captionFont, thumbnailText, thumbnailTime, thumbnailStyle,
       status: 'queued', progress: 0,
       message: onlineWindowsWorkers().length
         ? 'Queued for local Windows rendering'
