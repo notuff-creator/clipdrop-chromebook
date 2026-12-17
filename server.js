@@ -2886,6 +2886,7 @@ app.get('/api/brand-kit', privateApi, async (req, res) => {
       template:String(settings.template||'custom'),
       captionStyle:row.caption_preset||'karaoke',
       fontFamily:row.font_family||'Arial',
+      thumbnailStyle:String(settings.thumbnailStyle||({gaming:'gaming',podcast:'podcast',neon:'neon',clean:'clean'}[settings.template]||'impact')),
       updatedAt:row.updated_at
     }});
   }catch(error){apiError(res,error,503);}
@@ -2906,10 +2907,12 @@ app.put('/api/brand-kit', privateApi, async (req,res)=>{
     const template=String(req.body.template||'custom');
     const captionStyle=String(req.body.captionStyle||'karaoke');
     const fontFamily=String(req.body.fontFamily||'Arial').slice(0,60);
+    const thumbnailStyle=String(req.body.thumbnailStyle||({gaming:'gaming',podcast:'podcast',neon:'neon',clean:'clean'}[template]||'impact'));
+    if(!['impact','gaming','podcast','neon','clean'].includes(thumbnailStyle))throw new Error('Choose a supported thumbnail style.');
     if(!/^#[0-9a-f]{6}$/i.test(color))throw new Error('Choose a valid brand color.');
     if(!['gaming','podcast','neon','clean','custom'].includes(template))throw new Error('Choose a supported brand template.');
     if(!['gaming','podcast','neon','karaoke','bold','clean'].includes(captionStyle))throw new Error('Choose a supported caption preset.');
-    const settings={channelName,tagline,defaultOverlay,template};
+    const settings={channelName,tagline,defaultOverlay,template,thumbnailStyle};
     const existing=await pool.query('SELECT id FROM vc_brand_kits WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 1',[req.workspaceId]);
     let result;
     if(existing.rows.length){
@@ -2924,7 +2927,7 @@ app.put('/api/brand-kit', privateApi, async (req,res)=>{
       );
     }
     res.json({ok:true,kit:{
-      id:result.rows[0].id,name:channelName,tagline,defaultOverlay,color,template,captionStyle,fontFamily,updatedAt:result.rows[0].updated_at
+      id:result.rows[0].id,name:channelName,tagline,defaultOverlay,color,template,captionStyle,fontFamily,thumbnailStyle,updatedAt:result.rows[0].updated_at
     }});
   }catch(error){apiError(res,error,400);}
 });
