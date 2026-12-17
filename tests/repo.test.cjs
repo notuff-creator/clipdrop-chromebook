@@ -951,3 +951,23 @@ test('AI Studio timeline overview maps main video, captions, B-roll and voice tr
   assert.match(style,/vc-ai-track-segment/);
   assert.match(style,/vc-ai-timeline-playhead/);
 });
+
+
+test('Clip Studio B-roll and voice timeline blocks can be dragged and inline scripts parse', async () => {
+  const [htmlResponse,styleResponse]=await Promise.all([call('/'),call('/viceclips-extras.css')]);
+  assert.equal(htmlResponse.status,200);
+  assert.equal(styleResponse.status,200);
+  const html=await htmlResponse.text();
+  const style=await styleResponse.text();
+  const inlineScripts=[...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)]
+    .map(match=>match[1]).filter(source=>source.trim());
+  assert.ok(inlineScripts.length>0,'the editor page should include its application script');
+  inlineScripts.forEach((source,index)=>{
+    assert.doesNotThrow(()=>new vm.Script(source,{filename:'viceclips-inline-'+index+'.js'}));
+  });
+  assert.match(html,/enableTimelineTrackDrag\('timelineBrollBlock','editorBrollAt','broll'\)/);
+  assert.match(html,/enableTimelineTrackDrag\('timelineVoiceBlock','editorVoiceAt','voice'\)/);
+  assert.match(html,/Drag B-roll and voice blocks to reposition/);
+  assert.match(style,/\\.vc-timeline-block\\{[^}]*pointer-events:auto/);
+  assert.match(style,/\\.vc-timeline-block:active\\{cursor:grabbing\\}/);
+});
