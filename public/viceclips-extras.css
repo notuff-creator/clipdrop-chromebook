@@ -273,3 +273,13 @@
 :root[data-theme="light"] .vc-calendar-plan-item-head small{color:#718095}
 @media(max-width:760px){.vc-calendar-plan-grid{grid-template-columns:1fr 1fr}.vc-calendar-plan-grid .vc-field:nth-child(2){grid-column:span 2}}
 @media(max-width:520px){.vc-plan-platforms{grid-template-columns:1fr 1fr}.vc-calendar-plan-grid{grid-template-columns:1fr}.vc-calendar-plan-grid .vc-field:nth-child(2){grid-column:auto}}
+
+/* Draggable in/out handles for direct trimming on the video lane. */
+.timeline-trim-handle{position:absolute;top:-4px;bottom:-4px;z-index:5;width:13px;padding:0;border:1px solid rgba(255,255,255,.88);border-radius:5px;background:linear-gradient(180deg,#f6f7fa,#c9d0dc);box-shadow:0 2px 8px #0007;cursor:ew-resize;touch-action:none;pointer-events:auto}
+.timeline-trim-handle.in{left:-6px}
+.timeline-trim-handle.out{right:-6px}
+.timeline-trim-handle:before{content:"";position:absolute;top:50%;left:4px;width:3px;height:13px;transform:translateY(-50%);border-left:1px solid #5b6473;border-right:1px solid #5b6473}
+.timeline-trim-handle:active{background:#fff}
+.timeline-trim-handle:focus-visible{outline:2px solid #e8edf5;outline-offset:3px}
+:root[data-theme="light"] .timeline-trim-handle{border-color:#536177;box-shadow:0 2px 8px #33415533}
+:root[data-theme="light"] .timeline-trim-handle:focus-visible{outline-color:#334155}
