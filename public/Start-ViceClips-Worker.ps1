@@ -716,11 +716,61 @@ function Invoke-ClipJob($Job) {
                 $thumbnailTitlePath = Join-Path $jobDir 'thumbnail-title.txt'
                 $utf8 = New-Object System.Text.UTF8Encoding($false)
                 [IO.File]::WriteAllText($thumbnailTitlePath, $thumbnailTitle, $utf8)
-                $thumbnailFont = Join-Path $env:WINDIR 'Fonts\arialbd.ttf'
+                $thumbnailStyle = [string]$Job.thumbnailStyle
+                $thumbnailFontName = 'arialbd.ttf'
+                $thumbnailColor = 'white'
+                $thumbnailSize = 68
+                $thumbnailBorder = 5
+                $thumbnailBorderColor = 'black'
+                $thumbnailBox = 1
+                $thumbnailBoxColor = 'black@0.58'
+                $thumbnailBoxBorder = 20
+                $thumbnailY = 'h*0.70'
+                switch ($thumbnailStyle) {
+                    'gaming' {
+                        $thumbnailFontName = 'arialbd.ttf'
+                        $thumbnailColor = '0xFFD84D'
+                        $thumbnailSize = 78
+                        $thumbnailBorder = 6
+                        $thumbnailBoxColor = 'black@0.68'
+                        $thumbnailY = 'h*0.64'
+                    }
+                    'podcast' {
+                        $thumbnailFontName = 'arial.ttf'
+                        $thumbnailColor = 'white'
+                        $thumbnailSize = 54
+                        $thumbnailBorder = 2
+                        $thumbnailBoxColor = 'black@0.42'
+                        $thumbnailBoxBorder = 16
+                        $thumbnailY = 'h*0.75'
+                    }
+                    'neon' {
+                        $thumbnailFontName = 'arialbd.ttf'
+                        $thumbnailColor = '0x55E7FF'
+                        $thumbnailSize = 70
+                        $thumbnailBorder = 5
+                        $thumbnailBorderColor = '0x102A40'
+                        $thumbnailBoxColor = '0x071824@0.68'
+                        $thumbnailY = 'h*0.22'
+                    }
+                    'clean' {
+                        $thumbnailFontName = 'arial.ttf'
+                        $thumbnailColor = 'white'
+                        $thumbnailSize = 48
+                        $thumbnailBorder = 2
+                        $thumbnailBox = 0
+                        $thumbnailBoxBorder = 0
+                        $thumbnailY = 'h*0.78'
+                    }
+                    default {
+                        $thumbnailFontName = 'arialbd.ttf'
+                    }
+                }
+                $thumbnailFont = Join-Path $env:WINDIR ('Fonts\' + $thumbnailFontName)
                 if (-not (Test-Path -LiteralPath $thumbnailFont)) { $thumbnailFont = Join-Path $env:WINDIR 'Fonts\arial.ttf' }
                 $safeThumbnailTitle = ConvertTo-FfmpegFilterPath $thumbnailTitlePath
                 $safeThumbnailFont = ConvertTo-FfmpegFilterPath $thumbnailFont
-                $thumbnailFilter = "drawtext=fontfile='$safeThumbnailFont':textfile='$safeThumbnailTitle':fontcolor=white:fontsize=64:borderw=4:bordercolor=black:box=1:boxcolor=black@0.55:boxborderw=20:x=(w-text_w)/2:y=h*0.70,setsar=1"
+                $thumbnailFilter = "drawtext=fontfile='$safeThumbnailFont':textfile='$safeThumbnailTitle':fontcolor=$thumbnailColor:fontsize=$thumbnailSize:borderw=$thumbnailBorder:bordercolor=$thumbnailBorderColor:box=$thumbnailBox:boxcolor=$thumbnailBoxColor:boxborderw=$thumbnailBoxBorder:x=(w-text_w)/2:y=$thumbnailY,setsar=1"
             }
             & $FfmpegPath -hide_banner -loglevel error -y -ss $thumbnailTimeText -i $outputPath -frames:v 1 -vf $thumbnailFilter -q:v 2 -update 1 $thumbnailPath 2>&1 | ForEach-Object { }
             if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $thumbnailPath) -and (Get-Item -LiteralPath $thumbnailPath).Length -gt 128) {
