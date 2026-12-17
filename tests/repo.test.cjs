@@ -839,7 +839,7 @@ test('AI Producer and AI B-roll planning are available in AI Studio', async () =
   assert.match(script,/api\/ai-broll\/suggestions/);
   assert.match(script,/vcAiSuggestBroll/);
   assert.match(style, /\.vc-timeline-block\{[^}]*pointer-events:auto/);
-  assert.match(style, /\.vc-timeline-block\{[^}]*pointer-events:auto/);
+  assert.match(style, /\.vc-timeline-block:active\{cursor:grabbing\}/);
 });
 
 test('AI B-roll planning gives a clear setup response when Groq is not configured', async () => {
