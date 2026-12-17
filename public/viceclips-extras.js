@@ -32,7 +32,7 @@
     if ($('crumb')) $('crumb').textContent = title;
     if (name === 'highlights') refreshSourceOptions();
     if (name === 'brand') loadBrandKit();
-    if (name === 'social') { loadSocialSourceOptions(); renderCalendar(); }
+    if (name === 'social') { loadSocialSourceOptions(); renderCalendar(); defaultCalendarPlanDate(); }
     if (name === 'team') loadTeamWorkspace();
   }
 
@@ -126,7 +126,24 @@
           '<button class="vc-action secondary" id="vcGenerateHooks" type="button">Draft 3 hook ideas</button>' +
           '<div class="vc-hook-list" id="vcHookList" style="margin-top:12px"><div class="vc-empty">Describe your clip to draft different openings.</div></div>' +
         '</section>' +
-        '<section class="vc-panel vc-calendar-panel" style="margin-top:16px"><div class="vc-inline" style="justify-content:space-between"><div><h2>Content Calendar</h2><p>Plan your next posts and keep a publishing checklist in one place.</p></div><span class="vc-extra-tag">LOCAL PLANNER</span></div>' +
+        '<section class="vc-panel vc-calendar-panel" style="margin-top:16px"><div class="vc-inline" style="justify-content:space-between"><div><h2>Content Calendar</h2><p>Plan your next posts and keep a publishing checklist in one place.</p></div><span class="vc-extra-tag">WORKSPACE SCHEDULER</span></div>' +
+          '<section class="vc-calendar-plan"><div class="vc-ai-cardhead"><div><h3>AI Calendar Planner</h3><p>Generate a varied 7, 14 or 30-post schedule from one campaign brief.</p></div><span class="vc-extra-tag">AI PLAN</span></div>' +
+            '<div class="vc-field"><label for="vcCalendarCampaign">CAMPAIGN / CHANNEL BRIEF</label><textarea id="vcCalendarCampaign" maxlength="1000" placeholder="Describe your channel, audience, video niche and the kind of clips you want to post…"></textarea></div>' +
+            '<div class="vc-calendar-plan-grid"><div class="vc-field"><label for="vcCalendarPlanCount">NUMBER OF POSTS</label><select id="vcCalendarPlanCount"><option value="7">7 posts</option><option value="14" selected>14 posts</option><option value="30">30 posts</option></select></div>' +
+              '<div class="vc-field"><label for="vcCalendarPlanStart">FIRST POST DATE & TIME</label><input id="vcCalendarPlanStart" type="datetime-local"></div>' +
+              '<div class="vc-field"><label for="vcCalendarPlanCadence">POST EVERY</label><select id="vcCalendarPlanCadence"><option value="1">1 day</option><option value="2">2 days</option><option value="3">3 days</option></select></div></div>' +
+            '<div class="vc-field"><label>PLATFORMS</label><div class="vc-plan-platforms">' +
+              '<label><input type="checkbox" data-calendar-platform value="TikTok" checked><span>TikTok</span></label>' +
+              '<label><input type="checkbox" data-calendar-platform value="YouTube Shorts" checked><span>YouTube Shorts</span></label>' +
+              '<label><input type="checkbox" data-calendar-platform value="Instagram Reels" checked><span>Instagram Reels</span></label>' +
+              '<label><input type="checkbox" data-calendar-platform value="Facebook Reels"><span>Facebook Reels</span></label>' +
+              '<label><input type="checkbox" data-calendar-platform value="LinkedIn"><span>LinkedIn</span></label>' +
+              '<label><input type="checkbox" data-calendar-platform value="X"><span>X</span></label>' +
+            '</div></div>' +
+            '<div class="vc-inline"><button class="vc-action" id="vcCalendarGeneratePlan" type="button">✦ Generate content plan</button><span class="vc-status-line" id="vcCalendarPlanStatus" role="status" aria-live="polite">Creates copy and visual ideas. It does not auto-publish.</span></div>' +
+            '<div id="vcCalendarPlanPreview" class="vc-calendar-plan-preview"><div class="vc-empty">Your AI-generated posting plan will appear here for review.</div></div>' +
+            '<button class="vc-action secondary" id="vcCalendarSavePlan" type="button" disabled>Save all posts to calendar</button>' +
+          '</section>' +
           '<div class="vc-calendar-form"><div class="vc-field"><label for="vcCalendarPlatform">PLATFORM</label><select id="vcCalendarPlatform"><option>TikTok</option><option>YouTube Shorts</option><option>Instagram Reels</option><option>Facebook Reels</option><option>LinkedIn</option><option>X</option></select></div>' +
           '<div class="vc-field"><label for="vcCalendarDate">SCHEDULED DATE & TIME</label><input id="vcCalendarDate" type="datetime-local"></div></div>' +
           '<div class="vc-field"><label for="vcCalendarCaption">POST CAPTION</label><textarea id="vcCalendarCaption" maxlength="2200" placeholder="Paste your final caption, description and hashtags."></textarea></div>' +
@@ -751,6 +768,7 @@
   let calendarItemsCache = [];
   let calendarUsesBackend = false;
   let calendarRefreshToken = 0;
+  let pendingCalendarPlan = [];
 
   function getCalendarItems() {
     return safeJson(localStorage.getItem(CALENDAR_KEY) || '[]', []).filter(item => item && item.id && item.scheduledAt);
@@ -766,6 +784,7 @@
         id:String(item.id),
         platform:String(item.platform),
         caption:String(item.caption || ''),
+        metadata:item.metadata && typeof item.metadata==='object' ? item.metadata : {},
         scheduledAt:item.scheduledAt,
         status:item.status === 'published' ? 'published' : 'planned',
         createdAt:item.createdAt
@@ -843,6 +862,112 @@
       card.append(main,actions);
       root.appendChild(card);
     });
+  }
+
+
+  function localDateTimeValue(date) {
+    const local = new Date(date.getTime() - date.getTimezoneOffset()*60000);
+    return local.toISOString().slice(0,16);
+  }
+
+  function defaultCalendarPlanDate() {
+    const input=$('vcCalendarPlanStart');
+    if(!input||input.value)return;
+    const date=new Date(Date.now()+24*60*60*1000);
+    date.setHours(17,0,0,0);
+    input.value=localDateTimeValue(date);
+  }
+
+  function renderCalendarPlanPreview(posts) {
+    const root=$('vcCalendarPlanPreview');
+    if(!root)return;
+    root.innerHTML='';
+    if(!posts.length){
+      root.innerHTML='<div class="vc-empty">No posts were generated.</div>';
+      $('vcCalendarSavePlan').disabled=true;
+      return;
+    }
+    posts.forEach((post,index)=>{
+      const card=document.createElement('article');card.className='vc-calendar-plan-item';
+      const header=document.createElement('div');header.className='vc-calendar-plan-item-head';
+      const platform=document.createElement('b');platform.textContent=(index+1)+'. '+post.platform;
+      const date=document.createElement('small');date.textContent=new Date(post.scheduledAt).toLocaleString();
+      header.append(platform,date);
+      const title=document.createElement('strong');title.textContent=post.title||'Creator post';
+      const caption=document.createElement('p');caption.textContent=post.caption||'';
+      const details=document.createElement('small');details.className='vc-calendar-plan-details';
+      details.textContent=[post.metadata&&post.metadata.creativeAngle,post.metadata&&post.metadata.visualIdea].filter(Boolean).join(' · ');
+      card.append(header,title,caption,details);root.appendChild(card);
+    });
+    $('vcCalendarSavePlan').disabled=false;
+  }
+
+  async function generateCalendarPlan() {
+    const campaign=$('vcCalendarCampaign').value.trim();
+    const count=Number($('vcCalendarPlanCount').value);
+    const startValue=$('vcCalendarPlanStart').value;
+    const cadenceDays=Number($('vcCalendarPlanCadence').value);
+    const platforms=Array.from(document.querySelectorAll('[data-calendar-platform]:checked')).map(input=>input.value);
+    if(campaign.length<12)return $('vcCalendarPlanStatus').textContent='Describe your channel and audience in a little more detail.';
+    if(!startValue||!Number.isFinite(new Date(startValue).getTime()))return $('vcCalendarPlanStatus').textContent='Choose the first post date and time.';
+    if(!platforms.length)return $('vcCalendarPlanStatus').textContent='Select at least one platform.';
+    const button=$('vcCalendarGeneratePlan');
+    button.disabled=true;button.textContent='Planning…';
+    $('vcCalendarSavePlan').disabled=true;
+    $('vcCalendarPlanStatus').textContent='AI is creating varied hooks, captions and visual ideas for your schedule…';
+    $('vcCalendarPlanPreview').innerHTML='<div class="vc-empty">Building your content calendar…</div>';
+    pendingCalendarPlan=[];
+    try{
+      const result=await api('/api/social/calendar-plan','POST',{
+        campaign,count,platforms,
+        startAt:new Date(startValue).toISOString(),
+        cadenceDays,
+        tone:'engaging, authentic, high-retention, creator-native and not clickbait'
+      });
+      pendingCalendarPlan=Array.isArray(result.posts)?result.posts:[];
+      renderCalendarPlanPreview(pendingCalendarPlan);
+      $('vcCalendarPlanStatus').textContent=pendingCalendarPlan.length+' posts generated · '+Number(result.creditsCharged||0)+' credits charged for this plan. Review before saving.';
+    }catch(error){
+      $('vcCalendarPlanPreview').innerHTML='<div class="vc-empty">'+escapeText(error.message||'AI planning failed.')+'</div>';
+      $('vcCalendarPlanStatus').textContent=error.message||'Could not generate a content plan.';
+    }finally{
+      button.disabled=false;button.textContent='✦ Generate content plan';
+    }
+  }
+
+  async function saveCalendarPlan() {
+    if(!pendingCalendarPlan.length)return $('vcCalendarPlanStatus').textContent='Generate a content plan first.';
+    const button=$('vcCalendarSavePlan');button.disabled=true;button.textContent='Saving posts…';
+    const posts=pendingCalendarPlan.map(item=>({
+      platform:item.platform,
+      caption:item.caption,
+      scheduledAt:item.scheduledAt,
+      metadata:item.metadata||{}
+    }));
+    try{
+      const result=await api('/api/calendar/posts/batch','POST',{posts});
+      if(!result.saved||!Array.isArray(result.posts))throw new Error('The workspace did not confirm the calendar save.');
+      calendarUsesBackend=true;
+      calendarItemsCache.push(...result.posts.map(item=>({
+        id:String(item.id),platform:item.platform,caption:item.caption,metadata:item.metadata||{},
+        scheduledAt:item.scheduledAt,status:'planned',createdAt:item.createdAt||Date.now()
+      })));
+      $('vcCalendarPlanStatus').textContent=result.posts.length+' posts saved to your workspace calendar. ViceClips will not auto-publish them.';
+    }catch(error){
+      calendarUsesBackend=false;
+      const items=getCalendarItems();
+      const localPosts=posts.map((item,index)=>({
+        id:'plan-'+Date.now()+'-'+index,
+        ...item,status:'planned',createdAt:Date.now()
+      }));
+      localStorage.setItem(CALENDAR_KEY,JSON.stringify(items.concat(localPosts).slice(-200)));
+      calendarItemsCache=items.concat(localPosts).slice(-200);
+      $('vcCalendarPlanStatus').textContent=localPosts.length+' posts saved in this browser. Sign in with a PostgreSQL-backed workspace to sync across devices.';
+    }
+    pendingCalendarPlan=[];
+    await renderCalendar();
+    renderCalendarPlanPreview([]);
+    button.disabled=true;button.textContent='Save all posts to calendar';
   }
 
   async function saveCalendarPost() {
@@ -977,6 +1102,8 @@
   if ($('vcCopyPack')) $('vcCopyPack').addEventListener('click', () => copyText($('vcSocialOutput').value));
   if ($('vcGenerateHooks')) $('vcGenerateHooks').addEventListener('click', generateHooks);
   if ($('vcCalendarSave')) $('vcCalendarSave').addEventListener('click', saveCalendarPost);
+  if ($('vcCalendarGeneratePlan')) $('vcCalendarGeneratePlan').addEventListener('click', generateCalendarPlan);
+  if ($('vcCalendarSavePlan')) $('vcCalendarSavePlan').addEventListener('click', saveCalendarPlan);
   if ($('vcCalendarUsePack')) $('vcCalendarUsePack').addEventListener('click', useGeneratedPostPack);
   if ($('vcTeamInviteButton')) $('vcTeamInviteButton').addEventListener('click', createTeamInvite);
   if ($('vcInspirationUseCustom')) $('vcInspirationUseCustom').addEventListener('click',()=>useInspirationPrompt($('vcInspirationType').value,$('vcInspirationPrompt').value.trim()));
