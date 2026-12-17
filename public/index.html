@@ -803,6 +803,7 @@ body{
             <div class="vc-editor-field"><label for="editorCaptionStyle">CAPTION STYLE</label><select id="editorCaptionStyle"><option value="karaoke">Karaoke</option><option value="gaming">Gaming Impact</option><option value="podcast">Podcast Minimal</option><option value="neon">Neon Stream</option><option value="bold">Bold Creator</option><option value="clean">Clean Subtitles</option></select></div>
             <div class="vc-editor-field"><label for="editorAspectRatio">OUTPUT FRAME</label><select id="editorAspectRatio"><option value="9:16">Vertical · 9:16</option><option value="1:1">Square · 1:1</option><option value="16:9">Widescreen · 16:9</option></select></div>
             <div class="vc-editor-field"><label for="editorThumbnailTitle">THUMBNAIL TITLE</label><input id="editorThumbnailTitle" maxlength="80" placeholder="Optional cover title"></div>
+            <div class="vc-editor-field"><label for="editorThumbnailStyle">THUMBNAIL STYLE</label><select id="editorThumbnailStyle"><option value="impact">Impact · bold cover</option><option value="gaming">Gaming · yellow highlight</option><option value="podcast">Podcast · minimal</option><option value="neon">Neon · cyan</option><option value="clean">Clean · no panel</option></select></div>
             <div class="vc-editor-field"><label for="editorOverlayText">BRAND OVERLAY</label><input id="editorOverlayText" maxlength="100" placeholder="Optional channel tag"></div>
             <div class="vc-editor-field"><label for="editorOverlayColor">OVERLAY COLOUR</label><input id="editorOverlayColor" type="color" value="#ffffff"></div>
             <div class="vc-editor-field vc-editor-focus"><label for="editorFocus">MANUAL SUBJECT FOCUS <output id="editorFocusValue">50%</output></label><input id="editorFocus" type="range" min="0" max="100" step="1" value="50"></div>
@@ -1359,6 +1360,7 @@ $('renderClip').addEventListener('click',async()=>{
   transcriptionId,
   captionStyle:$('editorCaptionStyle').value,
   thumbnailText:$('editorThumbnailTitle').value.trim(),
+  thumbnailStyle:$('editorThumbnailStyle').value,
   overlayText:$('editorOverlayText').value.trim(),
   overlayColor:$('editorOverlayColor').value,
   brollSourceId:brollSourceId||'',
