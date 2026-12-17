@@ -692,10 +692,14 @@
     select.value=Array.from(select.options).some(x=>x.value===selected)?selected:'';
   }
 
-  async function uploadVoiceoverAsset(blob, filename) {
+  async function uploadVoiceoverAsset(blob, filename, assetType = 'voiceover') {
     const response=await fetch('/api/voiceover-assets',{
       method:'POST',credentials:'same-origin',
-      headers:{'Content-Type':'audio/wav','X-ViceClips-Filename':filename},
+      headers:{
+        'Content-Type':'audio/wav',
+        'X-ViceClips-Filename':filename,
+        'X-ViceClips-Asset-Type':assetType
+      },
       body:blob
     });
     const data=await response.json().catch(()=>({}));
@@ -856,14 +860,17 @@
       $('vcAiDubProgress').style.width='82%';
       const languageName=data.language==='ar'?'Arabic':'English';
       const filename='ViceClips-Dub-'+data.language+'-'+data.voice+'.wav';
-      const saved=await uploadVoiceoverAsset(wav,filename);
+      const saved=await uploadVoiceoverAsset(wav,filename,'dubbing');
       const list=getVoiceoverAssets();
       const asset={
         id:saved.id,
         label:'Dubbed '+languageName+' · '+data.voice+' · '+Math.round(data.duration)+'s',
         filename:saved.filename||filename,
         durationSeconds:data.duration,
+        assetType:'dubbing',
         dubbing:true,
+        sourceStart:start,
+        sourceEnd:end,
         createdAt:Date.now()
       };
       list.push(asset);saveVoiceoverAssets(list);refreshVoiceoverOptions();
