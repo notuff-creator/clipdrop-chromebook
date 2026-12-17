@@ -968,8 +968,8 @@ test('Clip Studio B-roll and voice timeline blocks can be dragged and inline scr
   assert.match(html,/enableTimelineTrackDrag\('timelineBrollBlock','editorBrollAt','broll'\)/);
   assert.match(html,/enableTimelineTrackDrag\('timelineVoiceBlock','editorVoiceAt','voice'\)/);
   assert.match(html,/Drag B-roll and voice blocks to reposition/);
-  assert.match(style,/\\.vc-timeline-block\\{[^}]*pointer-events:auto/);
-  assert.match(style,/\\.vc-timeline-block:active\\{cursor:grabbing\\}/);
+  assert.match(style,/\.vc-timeline-block\{/g[^}]*pointer-events:auto/);
+  assert.match(style,/\.vc-timeline-block:active\{/gcursor:grabbing\\}/);
 });
 
 
