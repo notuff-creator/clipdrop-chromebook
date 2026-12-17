@@ -789,6 +789,31 @@ body{
           <div class="field"><label for="clipStart">START (SECONDS)</label><input class="input" id="clipStart" type="number" min="0" step=".1" value="0"></div>
           <div class="field"><label for="clipEnd">END (SECONDS)</label><input class="input" id="clipEnd" type="number" min="1" step=".1" value="30"></div>
         </div>
+        <section class="vc-editor-tools">
+          <div class="vc-editor-tools-head"><div><span class="panel-index">MULTI-TRACK EDITOR</span><h3>Build your clip</h3><p>Compose extra footage, narration and captions before rendering.</p></div><span class="mini-editor-label">LOCAL RENDER</span></div>
+          <div class="vc-editor-grid">
+            <div class="vc-editor-field vc-editor-span"><label for="editorBrollSource">B-ROLL VIDEO</label><select id="editorBrollSource"><option value="">No B-roll overlay</option></select></div>
+            <div class="vc-editor-field"><label for="editorBrollSourceStart">B-ROLL SOURCE IN (SEC)</label><input id="editorBrollSourceStart" type="number" min="0" step=".1" value="0"></div>
+            <div class="vc-editor-field"><label for="editorBrollAt">PLACE AT (CLIP SEC)</label><input id="editorBrollAt" type="number" min="0" step=".1" value="0"></div>
+            <div class="vc-editor-field"><label for="editorBrollDuration">OVERLAY LENGTH (SEC)</label><input id="editorBrollDuration" type="number" min="1" max="30" step=".1" value="6"></div>
+            <div class="vc-editor-field vc-editor-span"><label for="editorVoiceTrack">VOICEOVER AUDIO TRACK</label><select id="editorVoiceTrack"><option value="">No voiceover track</option></select></div>
+            <div class="vc-editor-field"><label for="editorVoiceAt">VOICE START (CLIP SEC)</label><input id="editorVoiceAt" type="number" min="0" step=".1" value="0"></div>
+            <div class="vc-editor-field"><label for="editorVoiceVolume">VOICE VOLUME (0–2)</label><input id="editorVoiceVolume" type="number" min="0" max="2" step=".1" value="1"></div>
+            <div class="vc-editor-field vc-editor-span"><label for="editorTranscript">CAPTION TRANSCRIPT</label><select id="editorTranscript"><option value="">No timed captions</option></select><small id="editorTranscriptMeta">Generate a transcript in AI Studio to add captions.</small></div>
+            <div class="vc-editor-field"><label for="editorCaptionStyle">CAPTION STYLE</label><select id="editorCaptionStyle"><option value="karaoke">Karaoke</option><option value="gaming">Gaming Impact</option><option value="podcast">Podcast Minimal</option><option value="neon">Neon Stream</option><option value="bold">Bold Creator</option><option value="clean">Clean Subtitles</option></select></div>
+            <div class="vc-editor-field"><label for="editorAspectRatio">OUTPUT FRAME</label><select id="editorAspectRatio"><option value="9:16">Vertical · 9:16</option><option value="1:1">Square · 1:1</option><option value="16:9">Widescreen · 16:9</option></select></div>
+            <div class="vc-editor-field"><label for="editorThumbnailTitle">THUMBNAIL TITLE</label><input id="editorThumbnailTitle" maxlength="80" placeholder="Optional cover title"></div>
+            <div class="vc-editor-field"><label for="editorThumbnailStyle">THUMBNAIL STYLE</label><select id="editorThumbnailStyle"><option value="impact">Impact · bold cover</option><option value="gaming">Gaming · yellow highlight</option><option value="podcast">Podcast · minimal</option><option value="neon">Neon · cyan</option><option value="clean">Clean · no panel</option></select></div>
+            <div class="vc-editor-field"><label for="editorOverlayText">BRAND OVERLAY</label><input id="editorOverlayText" maxlength="100" placeholder="Optional channel tag"></div>
+            <div class="vc-editor-field"><label for="editorOverlayColor">OVERLAY COLOUR</label><input id="editorOverlayColor" type="color" value="#ffffff"></div>
+            <div class="vc-editor-field vc-editor-focus"><label for="editorFocus">MANUAL SUBJECT FOCUS <output id="editorFocusValue">50%</output></label><input id="editorFocus" type="range" min="0" max="100" step="1" value="50"></div>
+          </div>
+          <div class="vc-editor-toggles">
+            <label class="check"><input id="editorSmartReframe" type="checkbox"><span>AI Reframe · follow the main subject</span></label>
+            <label class="check"><input id="editorAudioEnhance" type="checkbox" checked><span>Enhance speech · reduce noise and normalize audio</span></label>
+          </div>
+          <p class="vc-editor-note">B-roll uses a second video you imported. Voiceover uses WAV tracks generated in AI Studio. All tracks are mixed locally by the Windows worker.</p>
+        </section>
         <div class="selection-summary"><span>SELECTED DURATION</span><strong id="selectedDuration">00:30</strong></div>
         <button class="btn render-button" id="renderClip">Render vertical clip <span>→</span></button>
         <div class="status render-status" id="clipStatus">
@@ -798,7 +823,7 @@ body{
           <div class="small" id="clipError" style="color:var(--bad)"></div>
         </div>
         <a class="btn download-clip hidden" id="clipDownload">↓ Download rendered clip</a>
-        <p class="small muted editor-note">This build supports manual trimming and centered vertical cropping. AI highlight detection, captions and subject tracking are not enabled yet.</p>
+        <p class="small muted editor-note">Adjust the multi-track lanes below or use AI Studio to find highlights, create voiceovers, generate captions and apply sampled AI Reframe.</p>
       </aside>
     </div>
 
@@ -809,12 +834,27 @@ body{
         <div class="timeline-lane-label"><span>▣</span><b>VIDEO 1</b></div>
         <div class="timeline-track" id="timelineTrack">
           <div class="timeline-track-base"></div>
-          <div class="timeline-selection" id="timelineSelection"></div>
+          <div class="timeline-selection" id="timelineSelection">
+            <button class="timeline-trim-handle in" id="timelineInHandle" type="button" aria-label="Drag clip start trim point" title="Drag to set clip in point"></button>
+            <button class="timeline-trim-handle out" id="timelineOutHandle" type="button" aria-label="Drag clip end trim point" title="Drag to set clip out point"></button>
+          </div>
           <div class="timeline-playhead" id="timelinePlayhead"></div>
           <input type="range" id="videoScrubber" min="0" max="1000" value="0" aria-label="Scrub video timeline">
         </div>
       </div>
-      <div class="timeline-footer"><span>IN <b id="timelineInLabel">00:00</b></span><span>OUT <b id="timelineOutLabel">00:30</b></span><span class="timeline-footer-hint">Drag the playhead to review · Adjust start and end in Clip details</span></div>
+      <div class="timeline-lane vc-editor-lane">
+        <div class="timeline-lane-label"><span>▧</span><b>B-ROLL</b></div>
+        <div class="timeline-track vc-editor-track"><div class="timeline-track-base"></div><div class="vc-timeline-block vc-timeline-broll" id="timelineBrollBlock"></div></div>
+      </div>
+      <div class="timeline-lane vc-editor-lane">
+        <div class="timeline-lane-label"><span>♫</span><b>VOICE</b></div>
+        <div class="timeline-track vc-editor-track"><div class="timeline-track-base"></div><div class="vc-timeline-block vc-timeline-voice" id="timelineVoiceBlock"></div></div>
+      </div>
+      <div class="timeline-lane vc-editor-lane">
+        <div class="timeline-lane-label"><span>CC</span><b>CAPTIONS</b></div>
+        <div class="timeline-track vc-editor-track"><div class="timeline-track-base"></div><div class="vc-timeline-block vc-timeline-captions" id="timelineCaptionsBlock"></div></div>
+      </div>
+      <div class="timeline-footer"><span>IN <b id="timelineInLabel">00:00</b></span><span>OUT <b id="timelineOutLabel">00:30</b></span><span class="timeline-footer-hint">Drag the trim handles · Move B-roll and voice tracks</span></div>
     </section>
   </section>
 
@@ -831,9 +871,20 @@ body{
     <div class="eyebrow">OWNER & CUSTOMER ACCESS</div>
     <h1 id="accessTitle">Welcome to ViceClips.</h1>
     <p>Use your private owner code to open the owner dashboard, or your customer code to continue to the public studio. Access can be remembered on this device for 30 days.</p>
-    <div class="field"><label for="accessCode">ACCESS CODE</label><input class="input" id="accessCode" type="password" autocomplete="current-password" minlength="12" required placeholder="Enter your owner or customer code"></div>
-    <label class="check"><input type="checkbox" id="rememberAccess" checked><span>Remember this device for 30 days</span></label>
-    <button class="btn" id="accessSubmit" type="submit">Open ViceClips <span aria-hidden="true">→</span></button>
+    <div id="accessCodePanel">
+      <div class="field"><label for="accessCode">ACCESS CODE</label><input class="input" id="accessCode" type="password" autocomplete="current-password" minlength="12" required placeholder="Enter your owner or customer code"></div>
+      <label class="check"><input type="checkbox" id="rememberAccess" checked><span>Remember this device for 30 days</span></label>
+      <button class="btn" id="accessSubmit" type="submit">Open ViceClips <span aria-hidden="true">→</span></button>
+      <button class="vc-auth-switch" id="toggleAccountAccess" type="button">Use email and password instead</button>
+    </div>
+    <div id="accountAccessPanel" hidden>
+      <div class="field"><label for="accountEmail">EMAIL</label><input class="input" id="accountEmail" type="email" autocomplete="email" maxlength="254" placeholder="you@example.com"></div>
+      <div class="field" id="accountNameField"><label for="accountDisplayName">YOUR NAME</label><input class="input" id="accountDisplayName" type="text" autocomplete="name" maxlength="60" placeholder="Creator name"></div>
+      <div class="field"><label for="accountPassword">PASSWORD</label><input class="input" id="accountPassword" type="password" autocomplete="current-password" minlength="12" maxlength="128" placeholder="At least 12 characters"></div>
+      <label class="check"><input type="checkbox" id="rememberAccount" checked><span>Remember this device for 30 days</span></label>
+      <div class="vc-auth-actions"><button class="btn" id="accountSignIn" type="button">Sign in</button><button class="btn secondary" id="accountCreate" type="button">Create account</button></div>
+      <button class="vc-auth-switch" id="useAccessCode" type="button">Use an access code instead</button>
+    </div>
     <p class="access-foot" id="accessMessage" role="status" aria-live="polite">Owner code opens the private dashboard. Customer code opens the public app.</p>
   </form>
 </div>
@@ -872,6 +923,7 @@ function go(view){
  $('crumb').textContent=view==='studio'?'Clip Studio':view[0].toUpperCase()+view.slice(1);
  if(view==='studio'){
   refreshSources();
+  refreshEditorTracks();
   if(requested==='import' && $('quickUrl') && $('quickUrl').value.trim()) $('mediaUrl').value=$('quickUrl').value.trim();
   if($('clipSource').value && !$('clipPreview').getAttribute('src')) loadSourcePreview($('clipSource').value);
   if(requested==='import') $('mediaUrl').focus();
@@ -949,6 +1001,15 @@ async function restoreSession(){
   setServer(false,'Server unavailable');
  }
 }
+
+function showAccountAccess(show) {
+ $('accessCodePanel').hidden=!!show;
+ $('accountAccessPanel').hidden=!show;
+ $('accessCode').required=!show;
+ $('accountEmail').required=!!show;
+ $('accountPassword').required=!!show;
+ $('accessMessage').textContent=show?'Sign in with your email, or create a new creator account.':'Owner code opens the private dashboard. Customer code opens the public app.';
+}
 $('accessForm').addEventListener('submit',async event=>{
  event.preventDefault();
  const code=$('accessCode').value.trim();
@@ -976,6 +1037,41 @@ $('accessForm').addEventListener('submit',async event=>{
   button.disabled=false;button.innerHTML='Open ViceClips <span aria-hidden="true">→</span>';
  }
 });
+
+$('toggleAccountAccess').addEventListener('click',()=>showAccountAccess(true));
+$('useAccessCode').addEventListener('click',()=>showAccountAccess(false));
+async function submitAccount(mode) {
+ const email=$('accountEmail').value.trim();
+ const password=$('accountPassword').value;
+ const displayName=$('accountDisplayName').value.trim();
+ if(!email||!password){$('accessMessage').textContent='Enter your email and password.';return;}
+ if(mode==='register'&&displayName.length<2){$('accessMessage').textContent='Enter your name.';return;}
+ if(password.length<12){$('accessMessage').textContent='Use a password with at least 12 characters.';return;}
+ const buttons=[$('accountSignIn'),$('accountCreate')];
+ buttons.forEach(button=>button.disabled=true);
+ $('accessMessage').textContent=mode==='register'?'Creating your account…':'Signing in…';
+ try{
+  const response=await fetch('/api/accounts/'+(mode==='register'?'register':'login'),{
+   method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',
+   body:JSON.stringify({email,password,displayName,remember:$('rememberAccount').checked})
+  });
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(data.error||'Account access could not be completed.');
+  unlockApp('customer');
+  setServer(true,mode==='register'?'Creator account ready':'Signed in to your workspace');
+  refreshWorkerStatus();
+  notify(mode==='register'?'Your ViceClips account has been created.':'Welcome back to ViceClips.');
+  if($('clipSource').value)loadSourcePreview($('clipSource').value);
+ }catch(error){
+  $('accessMessage').textContent=error.message||'Account access failed.';
+ }finally{
+  buttons.forEach(button=>button.disabled=false);
+ }
+}
+$('accountSignIn').addEventListener('click',()=>submitAccount('login'));
+$('accountCreate').addEventListener('click',()=>submitAccount('register'));
+$('accountPassword').addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();submitAccount('login');}});
+
 function addQueue(){const url=$('mediaUrl').value.trim();if(!url)return notify('Paste a source URL first.');if(!$('rights').checked)return notify('Confirm your rights before adding a download.');if(queue.length>=30)return notify('Queue is full (30 items).');queue.push({id:crypto.randomUUID(),url,engine:$('downloadEngine').value,mode:$('mode').value,quality:$('quality').value,audioQuality:$('audioQuality').value,format:$('mode').value==='audio'?$('audioFormat').value:$('videoFormat').value,rightsConfirmed:true,status:'queued',progress:0,added:Date.now()});$('mediaUrl').value='';save();notify('Added to the download queue.');}
 $('addQueue').addEventListener('click',addQueue);$('startQueue').addEventListener('click',processQueue);
 
@@ -1206,6 +1302,7 @@ function refreshSources(){
  if(!vids.length){
   const option=document.createElement('option');option.value='';option.textContent='Complete a video download first';select.appendChild(option);
   $('studioSourceTitle').textContent='No source selected';$('studioSourceMeta').textContent='Complete a video download to preview it.';$('detailsSourceTitle').textContent='No video selected';$('detailsSourceMeta').textContent='Your completed downloads appear here.';
+  refreshEditorTracks();
   return;
  }
  vids.forEach(source=>{const option=document.createElement('option');option.value=source.id;option.textContent=source.title;select.appendChild(option);});
@@ -1217,6 +1314,7 @@ function refreshSources(){
   $('detailsSourceTitle').textContent=source.title||'Downloaded video';
   $('detailsSourceMeta').textContent='Original source file · Local server storage';
  }
+ refreshEditorTracks();
 }
 async function loadSourcePreview(sourceId){
  const source=sources.find(item=>item.id===sourceId);
@@ -1225,6 +1323,7 @@ async function loadSourcePreview(sourceId){
  $('studioSourceMeta').textContent='Loading preview…';
  $('detailsSourceTitle').textContent=source.title||'Downloaded video';
  $('detailsSourceMeta').textContent='Original source file · Local server storage';
+ refreshEditorTracks();
  const video=$('clipPreview');
  video.pause();video.removeAttribute('src');video.load();
  $('videoStage').classList.remove('has-video');$('videoEmpty').style.display='flex';
@@ -1251,8 +1350,32 @@ $('renderClip').addEventListener('click',async()=>{
  const start=Number($('clipStart').value),end=Number($('clipEnd').value);
  if(!Number.isFinite(start)||!Number.isFinite(end)||end-start<1||end-start>180)return notify('Choose a clip between 1 and 180 seconds.');
  $('clipStatus').classList.add('show');$('clipState').textContent='Starting render';$('clipPercent').textContent='0%';$('clipBar').style.width='0%';$('clipError').textContent='';
+ const brollSourceId=$('editorBrollSource').value;
+ const voiceoverAssetId=$('editorVoiceTrack').value;
+ const transcriptionId=$('editorTranscript').value;
+ const renderBody={
+  sourceId,start,end,
+  aspectRatio:$('editorAspectRatio').value,
+  layout:'fill',
+  audioEnhance:$('editorAudioEnhance').checked,
+  focalX:Number($('editorFocus').value),
+  smartReframe:$('editorSmartReframe').checked,
+  transcriptionId,
+  captionStyle:$('editorCaptionStyle').value,
+  thumbnailText:$('editorThumbnailTitle').value.trim(),
+  thumbnailStyle:$('editorThumbnailStyle').value,
+  overlayText:$('editorOverlayText').value.trim(),
+  overlayColor:$('editorOverlayColor').value,
+  brollSourceId:brollSourceId||'',
+  brollSourceStart:Number($('editorBrollSourceStart').value)||0,
+  brollAt:Number($('editorBrollAt').value)||0,
+  brollDuration:Number($('editorBrollDuration').value)||6,
+  voiceoverAssetId:voiceoverAssetId||'',
+  voiceoverAt:Number($('editorVoiceAt').value)||0,
+  voiceoverVolume:Number($('editorVoiceVolume').value)||1
+ };
  try{
-  const job=await api('/api/clip',{sourceId,start,end});let done=false;
+  const job=await api('/api/clip',renderBody);let done=false;
   while(!done){
    await delay(1100);
    const state=await api('/api/clip/'+encodeURIComponent(job.id),undefined,'GET');
@@ -1307,6 +1430,76 @@ function formatTime(seconds){
  const minutes=Math.floor(seconds/60),secs=seconds%60;
  return String(minutes).padStart(2,'0')+':'+String(secs).padStart(2,'0');
 }
+function readEditorStore(key,fallback){
+ try{const data=JSON.parse(localStorage.getItem(key)||'null');return data===null?fallback:data;}catch{return fallback;}
+}
+function applyEditorBrandSettings(){
+ const kit=readEditorStore('vc-brand-kit',{});
+ if(!$('editorOverlayText').dataset.userEdited)$('editorOverlayText').value=kit.defaultOverlay||'';
+ if(!$('editorOverlayColor').dataset.userEdited && /^#[0-9a-f]{6}$/i.test(kit.color||''))$('editorOverlayColor').value=kit.color;
+ if(!$('editorCaptionStyle').dataset.userEdited && kit.captionStyle)$('editorCaptionStyle').value=kit.captionStyle;
+}
+function setEditorTrackEnabled(ids,enabled){
+ ids.forEach(id=>{if($(id))$(id).disabled=!enabled;});
+}
+function refreshEditorTracks(){
+ if(!$('editorBrollSource'))return;
+ const mainSource=$('clipSource').value;
+ const currentBroll=$('editorBrollSource').value;
+ const brollSelect=$('editorBrollSource');
+ brollSelect.innerHTML='';
+ brollSelect.add(new Option('No B-roll overlay',''));
+ sources.filter(source=>!source.audioOnly&&source.id!==mainSource).forEach(source=>brollSelect.add(new Option(source.title||source.filename||'Video source',source.id)));
+ brollSelect.value=Array.from(brollSelect.options).some(option=>option.value===currentBroll)?currentBroll:'';
+ const hasBroll=!!brollSelect.value;
+ setEditorTrackEnabled(['editorBrollSourceStart','editorBrollAt','editorBrollDuration'],hasBroll);
+
+ const currentVoice=$('editorVoiceTrack').value;
+ const voiceSelect=$('editorVoiceTrack');
+ const voiceAssets=readEditorStore('vc-voiceover-assets-v1',[]);
+ voiceSelect.innerHTML='';
+ voiceSelect.add(new Option('No voiceover track',''));
+ voiceAssets.filter(asset=>asset&&asset.id).forEach(asset=>voiceSelect.add(new Option((asset.label||asset.filename||'Generated voiceover')+' · temporary',asset.id)));
+ voiceSelect.value=Array.from(voiceSelect.options).some(option=>option.value===currentVoice)?currentVoice:'';
+ const hasVoice=!!voiceSelect.value;
+ setEditorTrackEnabled(['editorVoiceAt','editorVoiceVolume'],hasVoice);
+
+ const transcriptSelect=$('editorTranscript');
+ const currentTranscript=transcriptSelect.value;
+ const transcripts=readEditorStore('vc-ai-transcripts-v1',{});
+ const saved=mainSource?transcripts[mainSource]:null;
+ transcriptSelect.innerHTML='';
+ transcriptSelect.add(new Option('No timed captions',''));
+ if(saved&&saved.id)transcriptSelect.add(new Option('Word-timed transcript ready',''+saved.id));
+ transcriptSelect.value=Array.from(transcriptSelect.options).some(option=>option.value===currentTranscript)?currentTranscript:(saved&&saved.id?saved.id:'');
+ $('editorTranscriptMeta').textContent=saved&&saved.id?'Timed transcript is available for this source.':'Generate a transcript in AI Studio to add captions.';
+ applyEditorBrandSettings();
+ updateTimeline();
+}
+function updateEditorTrackTimeline(){
+ const video=$('clipPreview'),sourceDuration=Number.isFinite(video.duration)?video.duration:0;
+ const max=sourceDuration||Math.max(Number($('clipEnd').value)||30,30,1);
+ const start=Math.max(0,Number($('clipStart').value)||0);
+ const end=Math.max(start,Number($('clipEnd').value)||0);
+ const clipDuration=Math.max(0,end-start);
+ const update=(id,left,width,enabled)=>{
+  const element=$(id);if(!element)return;
+  element.style.display=enabled?'block':'none';
+  element.style.left=Math.max(0,Math.min(100,left))+'%';
+  element.style.width=Math.max(0,Math.min(100-left,width))+'%';
+ };
+ const broll=$('editorBrollSource').value;
+ const brollAt=Math.max(0,Number($('editorBrollAt').value)||0);
+ const brollDuration=Math.max(0,Number($('editorBrollDuration').value)||0);
+ update('timelineBrollBlock',(start+brollAt)/max*100,brollDuration/max*100,!!broll&&brollDuration>0&&brollAt<clipDuration);
+ const voice=$('editorVoiceTrack').value;
+ const assets=readEditorStore('vc-voiceover-assets-v1',[]);
+ const asset=assets.find(item=>item.id===voice);
+ const voiceAt=Math.max(0,Number($('editorVoiceAt').value)||0);
+ const voiceDuration=Math.min(clipDuration-voiceAt,Number(asset&&asset.durationSeconds)||5);
+ update('timelineVoiceBlock',(start+voiceAt)/max*100,Math.max(0,voiceDuration)/max*100,!!voice&&voiceAt<clipDuration);
+ update('timelineCaptionsBlock',start/max*100,(end-start)/max*100,!!$('editorTranscript').value&&clipDuration>0);
+}
 function updateTimeline(){
  const video=$('clipPreview'),duration=Number.isFinite(video.duration)?video.duration:0,current=Number(video.currentTime)||0;
  const start=Math.max(0,Number($('clipStart').value)||0),end=Math.max(start,Number($('clipEnd').value)||0);
@@ -1322,9 +1515,183 @@ function updateTimeline(){
  $('timelineSelection').style.width=(Math.max(0,Math.min(100,end/max*100)-Math.min(100,start/max*100)))+'%';
  $('timelinePlayhead').style.left=(Math.min(100,current/max*100))+'%';
  $('videoScrubber').value=duration?String(Math.round(current/duration*1000)):'0';
+ updateEditorTrackTimeline();
  if(video.currentSrc)$('videoStage').classList.add('has-video');
 }
-$('clipSource').addEventListener('change',()=>loadSourcePreview($('clipSource').value));
+function enableTrimHandle(handleId,edge){
+ const handle=$(handleId),track=$('timelineTrack');
+ if(!handle||!track||handle.dataset.trimReady==='true')return;
+ handle.dataset.trimReady='true';
+ handle.setAttribute('role','slider');
+ handle.setAttribute('aria-valuemin','0');
+ let drag=null;
+ const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
+ const getDuration=()=>{
+  const video=$('clipPreview');
+  const duration=Number.isFinite(video.duration)?video.duration:0;
+  return duration||Math.max(Number($('clipEnd').value)||30,30,1);
+ };
+ const setTime=value=>{
+  const duration=getDuration();
+  let start=Math.max(0,Number($('clipStart').value)||0);
+  let end=Math.max(start+1,Number($('clipEnd').value)||1);
+  if(edge==='in'){
+   start=clamp(value,0,Math.max(0,Math.min(duration,end-1)));
+   $('clipStart').value=(Math.round(start*10)/10).toFixed(1);
+   const video=$('clipPreview');
+   if(video.currentTime<start||video.currentTime>end)video.currentTime=start;
+  }else{
+   end=clamp(value,Math.min(duration,start+1),duration);
+   $('clipEnd').value=(Math.round(end*10)/10).toFixed(1);
+   const video=$('clipPreview');
+   if(video.currentTime>end)video.currentTime=end;
+  }
+  updateTimeline();
+ };
+ const valueAt=clientX=>{
+  const rect=track.getBoundingClientRect();
+  if(!rect.width)return 0;
+  return clamp((clientX-rect.left)/rect.width,0,1)*getDuration();
+ };
+ handle.addEventListener('pointerdown',event=>{
+  const rect=track.getBoundingClientRect();
+  if(!rect.width)return;
+  drag={pointerId:event.pointerId,startX:event.clientX,startValue:valueAt(event.clientX),moved:false};
+  try{handle.setPointerCapture(event.pointerId);}catch{}
+  event.preventDefault();event.stopPropagation();
+ });
+ handle.addEventListener('pointermove',event=>{
+  if(!drag||event.pointerId!==drag.pointerId)return;
+  const next=valueAt(event.clientX);
+  if(Math.abs(event.clientX-drag.startX)>1)drag.moved=true;
+  if(drag.moved)setTime(next);
+ });
+ const stop=event=>{
+  if(!drag||event.pointerId!==drag.pointerId)return;
+  const moved=drag.moved;drag=null;
+  try{if(handle.hasPointerCapture(event.pointerId))handle.releasePointerCapture(event.pointerId);}catch{}
+  if(moved){
+   const value=Number(edge==='in'?$('clipStart').value:$('clipEnd').value)||0;
+   handle.setAttribute('aria-valuenow',String(value));
+   $('clipMessage').textContent=(edge==='in'?'Clip start':'Clip end')+' set to '+formatTime(value)+'.';
+  }
+ };
+ handle.addEventListener('pointerup',stop);
+ handle.addEventListener('pointercancel',stop);
+ handle.addEventListener('keydown',event=>{
+  if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
+  event.preventDefault();
+  const start=Math.max(0,Number($('clipStart').value)||0);
+  const end=Math.max(start+1,Number($('clipEnd').value)||1);
+  const current=edge==='in'?start:end;
+  const step=event.shiftKey?1:0.1;
+  if(edge==='in'){
+   if(event.key==='Home')setTime(0);
+   else if(event.key==='End')setTime(end-1);
+   else setTime(current+(event.key==='ArrowRight'?step:-step));
+  }else{
+   const duration=getDuration();
+   if(event.key==='Home')setTime(start+1);
+   else if(event.key==='End')setTime(duration);
+   else setTime(current+(event.key==='ArrowRight'?step:-step));
+  }
+ });
+}
+enableTrimHandle('timelineInHandle','in');
+enableTrimHandle('timelineOutHandle','out');
+function enableTimelineTrackDrag(blockId,inputId,kind){
+ const block=$(blockId);
+ if(!block||block.dataset.dragReady==='true')return;
+ const track=block.parentElement;
+ if(!track)return;
+ block.dataset.dragReady='true';
+ block.setAttribute('role','slider');
+ block.setAttribute('tabindex','0');
+ block.setAttribute('aria-label',kind==='broll'?'Move B-roll overlay on the timeline':'Move voiceover on the timeline');
+ block.title='Drag to change this track position';
+ let drag=null;
+ const readDuration=()=>{
+  if(kind==='broll')return Math.max(0,Number($('editorBrollDuration').value)||0);
+  const asset=readEditorStore('vc-voiceover-assets-v1',[]).find(item=>item.id===$('editorVoiceTrack').value);
+  return Math.max(0,Number(asset&&asset.durationSeconds)||5);
+ };
+ const moveTo=value=>{
+  const video=$('clipPreview');
+  const sourceDuration=Number.isFinite(video.duration)?video.duration:0;
+  const start=Math.max(0,Number($('clipStart').value)||0);
+  const end=Math.max(start,Number($('clipEnd').value)||0);
+  const clipDuration=Math.max(0,end-start);
+  const max=sourceDuration||Math.max(end,30,1);
+  const duration=readDuration();
+  const upper=Math.max(0,clipDuration-duration);
+  const next=Math.max(0,Math.min(upper,value));
+  const snapped=Math.round(next*10)/10;
+  $(inputId).value=snapped.toFixed(1);
+  updateTimeline();
+ };
+ block.addEventListener('pointerdown',event=>{
+  if(block.style.display==='none'||!block.offsetWidth)return;
+  const video=$('clipPreview');
+  const sourceDuration=Number.isFinite(video.duration)?video.duration:0;
+  const end=Math.max(Number($('clipEnd').value)||0,Number($('clipStart').value)||0);
+  const max=sourceDuration||Math.max(end,30,1);
+  const rect=track.getBoundingClientRect();
+  if(!rect.width||max<=0)return;
+  drag={
+   pointerId:event.pointerId,
+   startX:event.clientX,
+   trackWidth:rect.width,
+   sourceDuration:max,
+   startValue:Math.max(0,Number($(inputId).value)||0),
+   moved:false
+  };
+  try{block.setPointerCapture(event.pointerId);}catch{}
+  event.preventDefault();
+ });
+ block.addEventListener('pointermove',event=>{
+  if(!drag||event.pointerId!==drag.pointerId)return;
+  const delta=(event.clientX-drag.startX)/drag.trackWidth*drag.sourceDuration;
+  if(Math.abs(delta)>0.025)drag.moved=true;
+  if(drag.moved)moveTo(drag.startValue+delta);
+ });
+ const stop=event=>{
+  if(!drag||event.pointerId!==drag.pointerId)return;
+  const moved=drag.moved;
+  drag=null;
+  try{if(block.hasPointerCapture(event.pointerId))block.releasePointerCapture(event.pointerId);}catch{}
+  if(moved){
+   const label=kind==='broll'?'B-roll':'Voiceover';
+   block.setAttribute('aria-valuenow',$(inputId).value);
+   const status=$('clipMessage');
+   if(status)status.textContent=label+' track moved to '+formatTime(Number($(inputId).value)||0)+'.';
+  }
+ };
+ block.addEventListener('pointerup',stop);
+ block.addEventListener('pointercancel',stop);
+ block.addEventListener('keydown',event=>{
+  if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
+  event.preventDefault();
+  const step=event.shiftKey?1:0.1;
+  const current=Number($(inputId).value)||0;
+  const upper=Math.max(0,Math.max(0,Number($('clipEnd').value)-Number($('clipStart').value))-readDuration());
+  if(event.key==='Home')moveTo(0);
+  else if(event.key==='End')moveTo(upper);
+  else moveTo(current+(event.key==='ArrowRight'?step:-step));
+ });
+}
+enableTimelineTrackDrag('timelineBrollBlock','editorBrollAt','broll');
+enableTimelineTrackDrag('timelineVoiceBlock','editorVoiceAt','voice');
+$('clipSource').addEventListener('change',()=>{refreshEditorTracks();loadSourcePreview($('clipSource').value);});
+['editorBrollSource','editorBrollSourceStart','editorBrollAt','editorBrollDuration','editorVoiceTrack','editorVoiceAt','editorVoiceVolume','editorTranscript','editorCaptionStyle','editorAspectRatio','editorThumbnailTitle','editorOverlayText','editorOverlayColor','editorFocus','editorSmartReframe','editorAudioEnhance'].forEach(id=>{
+ const element=$(id);if(!element)return;
+ element.addEventListener('input',()=>{if(id==='editorFocus')$('editorFocusValue').textContent=element.value+'%';updateTimeline();});
+ element.addEventListener('change',()=>{if(id==='editorFocus')$('editorFocusValue').textContent=element.value+'%';updateTimeline();});
+});
+['editorCaptionStyle','editorOverlayText','editorOverlayColor'].forEach(id=>{
+ const element=$(id);if(element)element.addEventListener('input',()=>{element.dataset.userEdited='true';});
+});
+window.addEventListener('viceclips:brand-updated',()=>{['editorCaptionStyle','editorOverlayText','editorOverlayColor'].forEach(id=>{if($(id))delete $(id).dataset.userEdited;});applyEditorBrandSettings();});
+window.addEventListener('viceclips:audio-assets-updated',refreshEditorTracks);
 $('clipStart').addEventListener('input',updateTimeline);
 $('clipEnd').addEventListener('input',updateTimeline);
 $('clipPreview').addEventListener('loadedmetadata',()=>{
@@ -1364,4 +1731,6 @@ render();restoreSession().then(()=>{
 })();
 </script>
 <script src="/viceclips-extras.js" defer></script>
+<script src="/viceclips-pro.js" defer></script>
+<script src="/viceclips-ai.js" defer></script>
 </body></html>

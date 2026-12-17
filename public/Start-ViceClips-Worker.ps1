@@ -365,6 +365,63 @@ function Invoke-HighlightScan($Job) {
     }
 }
 
+
+function Invoke-Transcription($Job) {
+    $jobId = [string]$Job.id
+    $jobDir = Join-Path $JobsDir ('transcription-' + $jobId)
+    New-Item -ItemType Directory -Force -Path $jobDir | Out-Null
+    $sourcePath = Join-Path $jobDir 'source.mp4'
+    try {
+        Write-Status 'Preparing timestamped speech transcription with the AI provider.'
+        $headers = @{ Authorization = 'Bearer ' + $script:WorkerToken }
+        $sourceUri = $script:ServerUrl.TrimEnd('/') + '/api/worker/transcriptions/' + $jobId + '/source'
+        Invoke-WebRequest -UseBasicParsing -Uri $sourceUri -Method Get -Headers $headers -OutFile $sourcePath -TimeoutSec 1800
+
+        $durationText = (& $FfprobePath -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 $sourcePath 2>&1 | Select-Object -Last 1)
+        $duration = 0.0
+        $parsed = [double]::TryParse([string]$durationText, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$duration)
+        if (-not $parsed -or $duration -le 0) { throw 'FFprobe could not read the source video duration.' }
+
+        $pattern = Join-Path $jobDir 'audio-%03d.flac'
+        & $FfmpegPath -hide_banner -loglevel error -y -i $sourcePath -map 0:a:0 -vn -ac 1 -ar 16000 -c:a flac -compression_level 5 -f segment -segment_time 180 -reset_timestamps 1 $pattern 2>&1 | ForEach-Object { }
+        if ($LASTEXITCODE -ne 0) { throw 'FFmpeg could not extract the source audio. Make sure the video contains an audio track.' }
+        $chunks = @(Get-ChildItem -LiteralPath $jobDir -Filter 'audio-*.flac' -File | Sort-Object Name)
+        if ($chunks.Count -lt 1) { throw 'No audio chunks were created from this video.' }
+        if ($chunks.Count -gt 360) { throw 'This source is too long for one transcription job. Split it into shorter videos.' }
+
+        $null = Invoke-ViceClipsApi -Method 'POST' -Path ('/api/worker/transcriptions/' + $jobId + '/progress') -Body @{
+            duration = $duration
+            chunkCount = $chunks.Count
+            message = 'Audio extracted. Starting timestamped speech recognition.'
+        }
+        $index = 0
+        foreach ($chunk in $chunks) {
+            $offset = [Math]::Min($duration, $index * 180)
+            $chunkHeaders = @{
+                Authorization = 'Bearer ' + $script:WorkerToken
+                'X-ViceClips-Chunk-Index' = [string]$index
+                'X-ViceClips-Chunk-Offset-Seconds' = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.###}', $offset)
+            }
+            Write-Status ('Transcribing audio segment ' + ($index + 1) + ' of ' + $chunks.Count + '.')
+            $chunkUri = $script:ServerUrl.TrimEnd('/') + '/api/worker/transcriptions/' + $jobId + '/chunks'
+            $result = Invoke-WebRequest -UseBasicParsing -Uri $chunkUri -Method Post -Headers $chunkHeaders -ContentType 'application/octet-stream' -InFile $chunk.FullName -TimeoutSec 240
+            $response = $result.Content | ConvertFrom-Json
+            if (-not $response.ok) { throw 'The speech service rejected audio segment ' + ($index + 1) + '.' }
+            $index++
+        }
+        $completed = Invoke-ViceClipsApi -Method 'POST' -Path ('/api/worker/transcriptions/' + $jobId + '/complete')
+        Write-Status ('Speech transcription complete. Timestamped words: ' + [string]$completed.words)
+    } catch {
+        $message = $_.Exception.Message
+        Write-Status ('Speech transcription failed: ' + $message)
+        try {
+            $null = Invoke-ViceClipsApi -Method 'POST' -Path ('/api/worker/transcriptions/' + $jobId + '/fail') -Body @{ error = $message }
+        } catch { Write-Status 'Could not report the transcription failure.' }
+    } finally {
+        Remove-Item -LiteralPath $jobDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
 function Send-WorkerTaskProgress {
     param(
         [Parameter(Mandatory=$true)][string]$Path,
@@ -400,6 +457,73 @@ function Invoke-ClipJob($Job) {
         $sourceUri = $script:ServerUrl.TrimEnd('/') + '/api/worker/clips/' + $jobId + '/source'
         Invoke-WebRequest -UseBasicParsing -Uri $sourceUri -Method Get -Headers $headers -OutFile $sourcePath -TimeoutSec 1800
 
+        $brollPath = ''
+        if (-not [string]::IsNullOrWhiteSpace([string]$Job.brollSourceId)) {
+            $brollExtension = [IO.Path]::GetExtension([string]$Job.brollSourceFilename).ToLowerInvariant()
+            if ($brollExtension -notin @('.mp4','.webm','.mkv')) { $brollExtension = '.mp4' }
+            $brollPath = Join-Path $jobDir ('broll' + $brollExtension)
+            $brollUri = $script:ServerUrl.TrimEnd('/') + '/api/worker/clips/' + $jobId + '/broll-source'
+            Invoke-WebRequest -UseBasicParsing -Uri $brollUri -Method Get -Headers $headers -OutFile $brollPath -TimeoutSec 1800
+            if (-not (Test-Path -LiteralPath $brollPath) -or (Get-Item -LiteralPath $brollPath).Length -lt 12) {
+                throw 'The selected B-roll source could not be downloaded to the Windows host.'
+            }
+        }
+
+        $voiceoverPath = ''
+        if (-not [string]::IsNullOrWhiteSpace([string]$Job.voiceoverAssetId)) {
+            $voiceoverPath = Join-Path $jobDir 'voiceover.wav'
+            $voiceoverUri = $script:ServerUrl.TrimEnd('/') + '/api/worker/clips/' + $jobId + '/voiceover-source'
+            Invoke-WebRequest -UseBasicParsing -Uri $voiceoverUri -Method Get -Headers $headers -OutFile $voiceoverPath -TimeoutSec 180
+            if (-not (Test-Path -LiteralPath $voiceoverPath) -or (Get-Item -LiteralPath $voiceoverPath).Length -lt 128) {
+                throw 'The selected voiceover audio could not be downloaded to the Windows host.'
+            }
+        }
+
+        $captionPath = Join-Path $jobDir 'captions.ass'
+        if (-not [string]::IsNullOrWhiteSpace([string]$Job.transcriptionId)) {
+            $captionUri = $script:ServerUrl.TrimEnd('/') + '/api/worker/clips/' + $jobId + '/captions'
+            Invoke-WebRequest -UseBasicParsing -Uri $captionUri -Method Get -Headers $headers -OutFile $captionPath -TimeoutSec 120
+            if (-not (Test-Path -LiteralPath $captionPath) -or (Get-Item -LiteralPath $captionPath).Length -lt 100) {
+                throw 'ViceClips did not return a valid caption track.'
+            }
+        }
+
+        $reframePoints = @()
+        if ($Job.smartReframe -eq $true) {
+            try {
+                $clipDuration = [double]$Job.end - [double]$Job.start
+                $sampleRelativeTimes = @([Math]::Max(0.05, $clipDuration * 0.15), ($clipDuration * 0.5), [Math]::Max(0.1, $clipDuration * 0.85))
+                $framePayload = @()
+                for ($frameIndex = 0; $frameIndex -lt $sampleRelativeTimes.Count; $frameIndex++) {
+                    $relativeTime = [double]$sampleRelativeTimes[$frameIndex]
+                    $absoluteTime = [double]$Job.start + $relativeTime
+                    $framePath = Join-Path $jobDir ('reframe-' + $frameIndex + '.jpg')
+                    & $FfmpegPath -hide_banner -loglevel error -y -ss $absoluteTime -i $sourcePath -frames:v 1 -vf 'scale=640:360:force_original_aspect_ratio=decrease,pad=640:360:(ow-iw)/2:(oh-ih)/2' -q:v 5 $framePath 2>&1 | ForEach-Object { }
+                    if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $framePath)) {
+                        $encoded = [Convert]::ToBase64String([IO.File]::ReadAllBytes($framePath))
+                        $framePayload += @{ time = $relativeTime; imageBase64 = $encoded }
+                    }
+                }
+                if ($framePayload.Count -ge 2) {
+                    Write-Status 'Asking the vision model for sampled subject positions.'
+                    $visionHeaders = @{ Authorization = 'Bearer ' + $script:WorkerToken }
+                    $visionUri = $script:ServerUrl.TrimEnd('/') + '/api/worker/clips/' + $jobId + '/reframe'
+                    $visionBody = @{ frames = @($framePayload) } | ConvertTo-Json -Depth 8 -Compress
+                    $visionResponse = Invoke-WebRequest -UseBasicParsing -Uri $visionUri -Method Post -Headers $visionHeaders -ContentType 'application/json' -Body $visionBody -TimeoutSec 180
+                    $visionResult = $visionResponse.Content | ConvertFrom-Json
+                    if ($visionResult.ok -and $visionResult.points) {
+                        $reframePoints = @($visionResult.points | Sort-Object { [double]$_.time })
+                        Write-Status ('AI Reframe received ' + $reframePoints.Count + ' subject positions.')
+                    }
+                } else {
+                    Write-Status 'AI Reframe could not sample enough frames; using the selected manual focus.'
+                }
+            } catch {
+                Write-Status ('AI Reframe failed; using the selected manual focus instead: ' + $_.Exception.Message)
+                $reframePoints = @()
+            }
+        }
+
         $size = switch ([string]$Job.aspectRatio) {
             '1:1'  { @(1080,1080) }
             '16:9' { @(1920,1080) }
@@ -410,7 +534,43 @@ function Invoke-ClipJob($Job) {
         if ([string]$Job.layout -eq 'fit') {
             $videoFilter = "scale=\${width}:\${height}:force_original_aspect_ratio=decrease,pad=\${width}:\${height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1"
         } else {
-            $videoFilter = "scale=\${width}:\${height}:force_original_aspect_ratio=increase,crop=\${width}:\${height},setsar=1"
+            $focusPercent = 50.0
+            if ($null -ne $Job.focalX) {
+                $parsedFocus = 0.0
+                if ([double]::TryParse([string]$Job.focalX, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$parsedFocus)) {
+                    $focusPercent = [Math]::Max(0.0, [Math]::Min(100.0, $parsedFocus))
+                }
+            }
+            if ($reframePoints.Count -ge 2) {
+                $points = @($reframePoints | Sort-Object { [double]$_.time })
+                $first = $points[0]
+                $last = $points[$points.Count - 1]
+                $p0 = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.###}', [Math]::Max(0.0, [Math]::Min(1.0, [double]$first.centerX)))
+                $p1 = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.###}', [Math]::Max(0.0, [Math]::Min(1.0, [double]$last.centerX)))
+                $clipDuration = [double]$Job.end - [double]$Job.start
+                if ($points.Count -ge 3) {
+                    $middle = $points[1]
+                    $pm = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.###}', [Math]::Max(0.0, [Math]::Min(1.0, [double]$middle.centerX)))
+                    $split = [Math]::Max(0.05, [Math]::Min($clipDuration - 0.05, [double]$middle.time))
+                    $splitText = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.###}', $split)
+                    $leftExpression = $p0 + '+(' + $pm + '-' + $p0 + ')*t/' + $splitText
+                    $rightExpression = $pm + '+(' + $p1 + '-' + $pm + ')*(t-' + $splitText + ')/' + [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.###}', [Math]::Max(0.05, $clipDuration - $split))
+                    $focusExpression = 'if(lt(t,' + $splitText + '),' + $leftExpression + ',' + $rightExpression + ')'
+                } else {
+                    $focusExpression = $p0 + '+(' + $p1 + '-' + $p0 + ')*t/' + [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.###}', [Math]::Max(0.05, $clipDuration))
+                }
+                $focusExpression = $focusExpression.Replace(',', '\,')
+                $cropX = 'max(0\,min(iw-ow\,iw*(' + $focusExpression + ')-ow/2))'
+            } else {
+                $focusFactor = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.###}', ($focusPercent / 100.0))
+                $cropX = '(iw-ow)*' + $focusFactor
+            }
+            $videoFilter = "scale=\${width}:\${height}:force_original_aspect_ratio=increase,crop=\${width}:\${height}:\${cropX}:(ih-oh)/2,setsar=1"
+        }
+
+        if (-not [string]::IsNullOrWhiteSpace([string]$Job.transcriptionId)) {
+            $safeAss = ConvertTo-FfmpegFilterPath $captionPath
+            $videoFilter += ",subtitles='$safeAss'"
         }
 
         $overlayText = [string]$Job.overlayText
@@ -429,16 +589,106 @@ function Invoke-ClipJob($Job) {
             $videoFilter += ',' + $drawText
         }
 
+        $clipDuration = [double]$Job.end - [double]$Job.start
+        $clipDurationText = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.###}', $clipDuration)
         $arguments = @(
             '-hide_banner','-y',
             '-ss',[string]$Job.start,
-            '-i',$sourcePath,
-            '-t',[string]([double]$Job.end - [double]$Job.start),
-            '-vf',$videoFilter,
-            '-c:v','libx264','-preset','veryfast','-crf','21',
-            '-c:a','aac','-b:a','160k'
+            '-i',$sourcePath
         )
-        if ($Job.audioEnhance -eq $true) { $arguments += @('-af','loudnorm=I=-16:LRA=11:TP=-1.5') }
+        $brollInputIndex = -1
+        $voiceoverInputIndex = -1
+        $nextInputIndex = 1
+        if (-not [string]::IsNullOrWhiteSpace($brollPath)) {
+            $brollSourceStart = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.###}', [Math]::Max(0, [double]$Job.brollSourceStart))
+            $arguments += @('-ss',$brollSourceStart,'-i',$brollPath)
+            $brollInputIndex = $nextInputIndex
+            $nextInputIndex++
+        }
+        if (-not [string]::IsNullOrWhiteSpace($voiceoverPath)) {
+            $arguments += @('-i',$voiceoverPath)
+            $voiceoverInputIndex = $nextInputIndex
+            $nextInputIndex++
+        }
+        $arguments += @('-t',$clipDurationText)
+
+        if ($brollInputIndex -ge 0 -or $voiceoverInputIndex -ge 0) {
+            $filterParts = New-Object 'System.Collections.Generic.List[string]'
+            if ($brollInputIndex -ge 0) {
+                $brollWidth = [Math]::Max(240, [int]($width / 3))
+                $brollAt = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.###}', [Math]::Max(0, [double]$Job.brollAt))
+                $brollEnd = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.###}', ([double]$Job.brollAt + [double]$Job.brollDuration))
+                $filterParts.Add('[0:v]' + $videoFilter + '[base]')
+                $filterParts.Add('[' + $brollInputIndex + ':v]scale=' + $brollWidth + ':-2[insert]')
+                $filterParts.Add("[base][insert]overlay=x=main_w-overlay_w-40:y=140:enable='between(t\," + $brollAt + "\," + $brollEnd + ")'[vout]")
+            } else {
+                $filterParts.Add('[0:v]' + $videoFilter + '[vout]')
+            }
+
+            if ($voiceoverInputIndex -ge 0) {
+                $voiceoverAtMs = [Math]::Max(0, [int]([double]$Job.voiceoverAt * 1000))
+                $voiceoverAtText = [string]$voiceoverAtMs
+                $voiceoverVolume = [Math]::Max(0.0, [Math]::Min(2.0, [double]$Job.voiceoverVolume))
+                $volumeText = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.##}', $voiceoverVolume)
+                $mainAudio = & $FfprobePath -v error -select_streams a:0 -show_entries stream=codec_type -of default=noprint_wrappers=1:nokey=1 $sourcePath 2>$null
+                $voiceInput = '[' + $voiceoverInputIndex + ':a]'
+                $voiceFilter = $voiceInput + 'adelay=' + $voiceoverAtText + '|' + $voiceoverAtText + ',volume=' + $volumeText
+
+                if ($Job.voiceoverMode -eq 'dubbing' -and [string]$mainAudio -match 'audio') {
+                    # Duck the source soundtrack under the translated dialogue, preserving quieter ambience.
+                    $filterParts.Add($voiceFilter + ',asplit=2[dubside][dubmix]')
+                    if ($Job.audioEnhance -eq $true) {
+                        $filterParts.Add('[0:a]highpass=f=80,lowpass=f=15000,afftdn=nr=10:nf=-25:tn=1[mainaudio]')
+                    } else {
+                        $filterParts.Add('[0:a]anull[mainaudio]')
+                    }
+                    $filterParts.Add('[mainaudio][dubside]sidechaincompress=threshold=0.035:ratio=8:attack=18:release=280[duckedmain]')
+                    if ($Job.audioEnhance -eq $true) {
+                        $filterParts.Add('[duckedmain][dubmix]amix=inputs=2:duration=first:dropout_transition=2,loudnorm=I=-16:LRA=11:TP=-1.5[aout]')
+                    } else {
+                        $filterParts.Add('[duckedmain][dubmix]amix=inputs=2:duration=first:dropout_transition=2[aout]')
+                    }
+                } else {
+                    $filterParts.Add($voiceFilter + '[voiceaudio]')
+                    if ([string]$mainAudio -match 'audio') {
+                        if ($Job.audioEnhance -eq $true) {
+                            $filterParts.Add('[0:a]highpass=f=80,lowpass=f=15000,afftdn=nr=10:nf=-25:tn=1,volume=0.35[mainaudio]')
+                        } else {
+                            $filterParts.Add('[0:a]volume=0.35[mainaudio]')
+                        }
+                        if ($Job.audioEnhance -eq $true) {
+                            $filterParts.Add('[mainaudio][voiceaudio]amix=inputs=2:duration=first:dropout_transition=2,loudnorm=I=-16:LRA=11:TP=-1.5[aout]')
+                        } else {
+                            $filterParts.Add('[mainaudio][voiceaudio]amix=inputs=2:duration=first:dropout_transition=2[aout]')
+                        }
+                    } else {
+                        if ($Job.audioEnhance -eq $true) {
+                            $filterParts.Add('[voiceaudio]loudnorm=I=-16:LRA=11:TP=-1.5[aout]')
+                        } else {
+                            $filterParts.Add('[voiceaudio]anull[aout]')
+                        }
+                    }
+                }
+            }
+
+            $filterGraph = [string]::Join(';', $filterParts)
+            $arguments += @('-filter_complex',$filterGraph,'-map','[vout]')
+            if ($voiceoverInputIndex -ge 0) {
+                $arguments += @('-map','[aout]')
+            } else {
+                $arguments += @('-map','0:a?')
+            }
+        } else {
+            $arguments += @('-vf',$videoFilter)
+        }
+
+        $arguments += @('-c:v','libx264','-preset','veryfast','-crf','21')
+        if ($voiceoverInputIndex -ge 0 -or $Job.audioEnhance -eq $true) {
+            $arguments += @('-c:a','aac','-b:a','160k')
+        } else {
+            $arguments += @('-c:a','aac','-b:a','160k')
+        }
+        if ($Job.audioEnhance -eq $true -and $voiceoverInputIndex -lt 0) { $arguments += @('-af','highpass=f=80,lowpass=f=15000,afftdn=nr=10:nf=-25:tn=1,loudnorm=I=-16:LRA=11:TP=-1.5') }
         $arguments += @('-movflags','+faststart',$outputPath)
 
         Send-WorkerTaskProgress -Path ('/api/worker/clips/' + $jobId + '/progress') -Progress 15 -Message 'Preparing video layout'
@@ -448,6 +698,91 @@ function Invoke-ClipJob($Job) {
         if ($file.Length -lt 12 -or $file.Length -gt 1GB) { throw 'The rendered clip is empty or larger than the 1 GB limit.' }
         $probe = & $FfprobePath -v error -select_streams v:0 -show_entries stream=codec_type -of default=noprint_wrappers=1:nokey=1 $outputPath 2>&1
         if ($LASTEXITCODE -ne 0 -or [string]$probe -notmatch 'video') { throw 'FFprobe could not validate the rendered clip.' }
+
+        # Create a share-ready thumbnail from the finished clip before marking the MP4 complete.
+        try {
+            $thumbnailPath = Join-Path $jobDir 'thumbnail.jpg'
+            $thumbnailTime = $clipDuration * 0.42
+            if ($null -ne $Job.thumbnailTime) {
+                $selectedThumbnailTime = 0.0
+                $hasSelectedThumbnailTime = [double]::TryParse([string]$Job.thumbnailTime, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$selectedThumbnailTime)
+                if ($hasSelectedThumbnailTime) { $thumbnailTime = $selectedThumbnailTime }
+            }
+            $thumbnailTime = [Math]::Max(0.1, [Math]::Min($clipDuration - 0.1, $thumbnailTime))
+            $thumbnailTimeText = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.###}', $thumbnailTime)
+            $thumbnailFilter = 'scale=iw:ih,setsar=1'
+            $thumbnailTitle = [string]$Job.thumbnailText
+            if (-not [string]::IsNullOrWhiteSpace($thumbnailTitle)) {
+                $thumbnailTitlePath = Join-Path $jobDir 'thumbnail-title.txt'
+                $utf8 = New-Object System.Text.UTF8Encoding($false)
+                [IO.File]::WriteAllText($thumbnailTitlePath, $thumbnailTitle, $utf8)
+                $thumbnailStyle = [string]$Job.thumbnailStyle
+                $thumbnailFontName = 'arialbd.ttf'
+                $thumbnailColor = 'white'
+                $thumbnailSize = 68
+                $thumbnailBorder = 5
+                $thumbnailBorderColor = 'black'
+                $thumbnailBox = 1
+                $thumbnailBoxColor = 'black@0.58'
+                $thumbnailBoxBorder = 20
+                $thumbnailY = 'h*0.70'
+                switch ($thumbnailStyle) {
+                    'gaming' {
+                        $thumbnailFontName = 'arialbd.ttf'
+                        $thumbnailColor = '0xFFD84D'
+                        $thumbnailSize = 78
+                        $thumbnailBorder = 6
+                        $thumbnailBoxColor = 'black@0.68'
+                        $thumbnailY = 'h*0.64'
+                    }
+                    'podcast' {
+                        $thumbnailFontName = 'arial.ttf'
+                        $thumbnailColor = 'white'
+                        $thumbnailSize = 54
+                        $thumbnailBorder = 2
+                        $thumbnailBoxColor = 'black@0.42'
+                        $thumbnailBoxBorder = 16
+                        $thumbnailY = 'h*0.75'
+                    }
+                    'neon' {
+                        $thumbnailFontName = 'arialbd.ttf'
+                        $thumbnailColor = '0x55E7FF'
+                        $thumbnailSize = 70
+                        $thumbnailBorder = 5
+                        $thumbnailBorderColor = '0x102A40'
+                        $thumbnailBoxColor = '0x071824@0.68'
+                        $thumbnailY = 'h*0.22'
+                    }
+                    'clean' {
+                        $thumbnailFontName = 'arial.ttf'
+                        $thumbnailColor = 'white'
+                        $thumbnailSize = 48
+                        $thumbnailBorder = 2
+                        $thumbnailBox = 0
+                        $thumbnailBoxBorder = 0
+                        $thumbnailY = 'h*0.78'
+                    }
+                    default {
+                        $thumbnailFontName = 'arialbd.ttf'
+                    }
+                }
+                $thumbnailFont = Join-Path $env:WINDIR ('Fonts\' + $thumbnailFontName)
+                if (-not (Test-Path -LiteralPath $thumbnailFont)) { $thumbnailFont = Join-Path $env:WINDIR 'Fonts\arial.ttf' }
+                $safeThumbnailTitle = ConvertTo-FfmpegFilterPath $thumbnailTitlePath
+                $safeThumbnailFont = ConvertTo-FfmpegFilterPath $thumbnailFont
+                $thumbnailFilter = "drawtext=fontfile='$safeThumbnailFont':textfile='$safeThumbnailTitle':fontcolor=$thumbnailColor:fontsize=$thumbnailSize:borderw=$thumbnailBorder:bordercolor=$thumbnailBorderColor:box=$thumbnailBox:boxcolor=$thumbnailBoxColor:boxborderw=$thumbnailBoxBorder:x=(w-text_w)/2:y=$thumbnailY,setsar=1"
+            }
+            & $FfmpegPath -hide_banner -loglevel error -y -ss $thumbnailTimeText -i $outputPath -frames:v 1 -vf $thumbnailFilter -q:v 2 -update 1 $thumbnailPath 2>&1 | ForEach-Object { }
+            if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $thumbnailPath) -and (Get-Item -LiteralPath $thumbnailPath).Length -gt 128) {
+                $thumbnailUri = $script:ServerUrl.TrimEnd('/') + '/api/worker/clips/' + $jobId + '/thumbnail'
+                Invoke-WebRequest -UseBasicParsing -Uri $thumbnailUri -Method Put -Headers $headers -ContentType 'image/jpeg' -InFile $thumbnailPath -TimeoutSec 180
+                Write-Status 'Generated a share-ready clip thumbnail.'
+            } else {
+                Write-Status 'Thumbnail extraction failed; the finished MP4 will still be uploaded.'
+            }
+        } catch {
+            Write-Status ('Thumbnail generation failed; continuing with the finished MP4: ' + $_.Exception.Message)
+        }
 
         Send-WorkerTaskProgress -Path ('/api/worker/clips/' + $jobId + '/progress') -Progress 92 -Message 'Uploading finished clip to ViceClips'
         $uploadUri = $script:ServerUrl.TrimEnd('/') + '/api/worker/clips/' + $jobId + '/file'
@@ -505,6 +840,7 @@ try {
             if ($next.job) {
                 switch ([string]$next.job.jobType) {
                     'analysis' { Invoke-HighlightScan $next.job }
+                    'transcription' { Invoke-Transcription $next.job }
                     'clip' { Invoke-ClipJob $next.job }
                     default { Invoke-DownloadJob $next.job }
                 }
