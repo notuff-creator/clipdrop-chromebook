@@ -2977,6 +2977,51 @@ app.post('/api/calendar/posts', privateApi, async (req, res) => {
   } catch (error) { apiError(res,error,400); }
 });
 
+
+app.post('/api/calendar/posts/batch', privateApi, async (req,res)=>{
+  if(!req.userId||!req.workspaceId||req.workspaceId==='legacy-shared'){
+    return res.status(403).json({error:'Sign in to a personal workspace to sync a content plan across devices.'});
+  }
+  if(req.workspaceRole==='viewer')return res.status(403).json({error:'Viewer access cannot create scheduled posts.'});
+  const pool=getPool();
+  if(!pool)return res.status(503).json({error:'Persistent calendar storage needs DATABASE_URL.'});
+  const posts=Array.isArray(req.body.posts)?req.body.posts:[];
+  if(!posts.length||posts.length>30)return res.status(400).json({error:'A content plan must contain between 1 and 30 posts.'});
+  const normalized=[];
+  for(const item of posts){
+    const platform=String(item&&item.platform||'');
+    const caption=String(item&&item.caption||'').trim().slice(0,2200);
+    const scheduledAt=new Date(item&&item.scheduledAt);
+    const metadata=item&&item.metadata&&typeof item.metadata==='object'&&!Array.isArray(item.metadata)?item.metadata:{};
+    if(!CALENDAR_PLATFORMS.has(platform))return res.status(400).json({error:'The content plan includes an unsupported platform.'});
+    if(!caption)return res.status(400).json({error:'Every planned post needs caption text.'});
+    if(!Number.isFinite(scheduledAt.getTime()))return res.status(400).json({error:'Every planned post needs a valid scheduled date.'});
+    normalized.push({platform,caption,scheduledAt,metadata});
+  }
+  const client=await pool.connect();
+  try{
+    await client.query('BEGIN');
+    const saved=[];
+    for(const item of normalized){
+      const result=await client.query(
+        "INSERT INTO vc_scheduled_posts (workspace_id,platform,caption,metadata,scheduled_at,status,created_by) VALUES ($1,$2,$3,$4::jsonb,$5,'scheduled',$6) RETURNING id,platform,caption,metadata,scheduled_at,status,created_at",
+        [req.workspaceId,item.platform,item.caption,JSON.stringify(item.metadata),item.scheduledAt,req.userId]
+      );
+      const row=result.rows[0];
+      saved.push({
+        id:row.id,platform:row.platform,caption:row.caption,metadata:row.metadata,
+        scheduledAt:row.scheduled_at,status:'planned',createdAt:row.created_at,
+        automaticPublishing:false
+      });
+    }
+    await client.query('COMMIT');
+    res.status(201).json({saved:true,posts:saved});
+  }catch(error){
+    await client.query('ROLLBACK').catch(()=>{});
+    apiError(res,error,503);
+  }finally{client.release();}
+});
+
 app.patch('/api/calendar/posts/:id', privateApi, async (req, res) => {
   if (!req.userId || !req.workspaceId || req.workspaceId === 'legacy-shared') {
     return res.status(403).json({ error: 'Sign in to a personal workspace to update your content calendar.' });
@@ -3085,6 +3130,100 @@ app.post('/api/ai-broll/suggestions', privateApi, async (req, res) => {
     }
     res.json({suggestions,clipDuration:duration,mode:'planning-only'});
   }catch(error){apiError(res,error,400);}
+});
+
+
+app.post('/api/social/calendar-plan', privateApi, async (req,res)=>{
+  const apiKey=groqApiKey();
+  if(!apiKey)return res.status(503).json({error:'AI calendar planning needs VICECLIPS_GROQ_API_KEY configured by the owner.'});
+  let reservationKey='';
+  let creditsReserved=0;
+  try{
+    const campaign=String(req.body.campaign||'').trim().slice(0,1000);
+    if(campaign.length<12)throw new Error('Describe your channel, audience and video topic in at least a few words.');
+    const count=Number(req.body.count);
+    if(![7,14,30].includes(count))throw new Error('Choose a 7, 14 or 30 post calendar.');
+    const platforms=Array.isArray(req.body.platforms)?[...new Set(req.body.platforms.map(x=>String(x)))]:[];
+    if(!platforms.length||platforms.length>6||platforms.some(x=>!CALENDAR_PLATFORMS.has(x)))throw new Error('Choose between one and six supported platforms.');
+    const startAt=new Date(req.body.startAt);
+    if(!Number.isFinite(startAt.getTime()))throw new Error('Choose a valid start date and time.');
+    const cadenceDays=Number(req.body.cadenceDays||1);
+    if(![1,2,3].includes(cadenceDays))throw new Error('Choose a posting cadence of 1, 2 or 3 days.');
+    const tone=String(req.body.tone||'engaging, creator-native, specific and not clickbait').slice(0,140);
+    const response=await fetch('https://api.groq.com/openai/v1/chat/completions',{
+      method:'POST',
+      headers:{Authorization:'Bearer '+apiKey,'Content-Type':'application/json'},
+      body:JSON.stringify({
+        model:'openai/gpt-oss-20b',
+        temperature:0.72,
+        max_completion_tokens:6200,
+        response_format:{type:'json_object'},
+        messages:[
+          {
+            role:'system',
+            content:'You are a social content strategist building a varied short-form video publishing calendar. Create exactly the requested number of post ideas using only the campaign brief. Do not invent facts, announcements, real events, results, quotations or claims. Give each post a different angle and avoid repeating hooks. Use only the supplied platforms. Keep titles under 70 characters, captions under 700 characters, 3-6 relevant hashtags and a concise visual idea that can be shot or edited by the creator. For video clips, favour clear hooks, quick context and payoff. Return JSON only: {"posts":[{"platform":"TikTok","title":"...","caption":"...","hashtags":["#..."],"creativeAngle":"...","visualIdea":"...","hook":"..."}]}. Return exactly N items.'
+          },
+          {
+            role:'user',
+            content:JSON.stringify({campaign,requested_posts:count,allowed_platforms:platforms,tone,content_type:'short-form social video'})
+          }
+        ]
+      }),
+      signal:AbortSignal.timeout(120000)
+    });
+    const raw=await response.text();
+    let data;
+    try{data=JSON.parse(raw);}catch{throw new Error('The AI calendar planner returned an invalid response.');}
+    if(!response.ok){
+      const message=data&&data.error&&data.error.message;
+      throw new Error(message||'AI calendar planning failed ('+response.status+').');
+    }
+    const answer=data&&data.choices&&data.choices[0]&&data.choices[0].message&&data.choices[0].message.content;
+    let parsed;
+    try{parsed=typeof answer==='string'?JSON.parse(answer):answer;}catch{throw new Error('The AI calendar planner did not return valid JSON.');}
+    const generated=Array.isArray(parsed&&parsed.posts)?parsed.posts:[];
+    if(generated.length<count)throw new Error('AI returned only '+generated.length+' of '+count+' planned posts. Try again.');
+    const stepMs=cadenceDays*24*60*60*1000;
+    const posts=[];
+    for(let index=0;index<count;index++){
+      const item=generated[index]||{};
+      const requestedPlatform=String(item.platform||'');
+      const platform=platforms.includes(requestedPlatform)?requestedPlatform:platforms[index%platforms.length];
+      const title=String(item.title||'Creator moment '+(index+1)).trim().slice(0,70);
+      const caption=String(item.caption||'').trim().slice(0,700);
+      if(!caption)throw new Error('AI did not provide caption text for planned post '+(index+1)+'.');
+      const hashtags=Array.isArray(item.hashtags)
+        ?item.hashtags.map(tag=>String(tag).replace(/^#+/,'').replace(/[^A-Za-z0-9_]/g,'')).filter(Boolean).slice(0,6)
+        :[];
+      const completeCaption=[title,caption,hashtags.map(tag=>'#'+tag).join(' ')].filter(Boolean).join('\n\n').slice(0,2200);
+      posts.push({
+        platform,
+        title,
+        caption:completeCaption,
+        scheduledAt:new Date(startAt.getTime()+index*stepMs).toISOString(),
+        metadata:{
+          creativeAngle:String(item.creativeAngle||'').trim().slice(0,180),
+          visualIdea:String(item.visualIdea||'').trim().slice(0,220),
+          hook:String(item.hook||'').trim().slice(0,180),
+          generatedBy:'ViceClips AI Calendar'
+        }
+      });
+    }
+    reservationKey='social-calendar-plan:'+crypto.randomUUID();
+    const reservation=await reserveWorkspaceCredits(req.workspaceId,count,'AI social calendar plan',reservationKey,{count,platforms,cadenceDays});
+    creditsReserved=reservation.charged?reservation.amount:0;
+    res.json({
+      posts,
+      count:posts.length,
+      cadenceDays,
+      creditsCharged:creditsReserved,
+      requiresSave:true,
+      automaticPublishing:false
+    });
+  }catch(error){
+    if(creditsReserved)await refundWorkspaceCredits(req.workspaceId,creditsReserved,'Refund failed AI calendar plan',reservationKey);
+    apiError(res,error,error&&error.code==='INSUFFICIENT_CREDITS'?402:400);
+  }
 });
 
 app.post('/api/social/copy', privateApi, async (req, res) => {
